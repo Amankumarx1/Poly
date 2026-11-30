@@ -1,0 +1,310 @@
+import os
+import re
+import secrets
+from pathlib import Path
+
+# Load environment variables from .env file
+BASE_DIR = Path(__file__).resolve().parent.parent
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR / ".env")
+except ImportError:
+    pass
+
+
+def _get_or_create_secret_key() -> str:
+    """
+    Returns Flask session SECRET_KEY from DPAPI-sealed `.secret_key` file (preferred),
+    falling back to FLASK_SECRET_KEY env var only if explicitly provided externally.
+    """
+    from poly.crypto_utils import load_or_create_protected_key
+
+    secret_file = BASE_DIR / ".secret_key"
+    if secret_file.exists():
+        return load_or_create_protected_key(secret_file, lambda: secrets.token_hex(32), min_len=64)
+
+    env_key = os.getenv("FLASK_SECRET_KEY", "").strip()
+    if env_key and env_key not in ("dev-secret-key-change-in-production", "replace_with_a_secure_random_hex_string") and os.getenv("ALLOW_ENV_SECRET_KEY") == "1":
+        return env_key
+
+    return load_or_create_protected_key(secret_file, lambda: secrets.token_hex(32), min_len=64)
+
+
+def _get_or_create_gateway_key() -> str:
+    """Return the gateway API key — stored DPAPI-sealed separately from Flask SECRET_KEY."""
+    from poly.crypto_utils import load_or_create_protected_key
+
+    env_key = os.getenv("GATEWAY_API_KEY", "").strip()
+    if env_key:
+        return env_key
+
+    gw_file = BASE_DIR / ".gateway_key"
+    return load_or_create_protected_key(gw_file, lambda: f"sk-gw-{secrets.token_hex(20)}", min_len=20)
+
+
+class Config:
+    """Application configuration loaded from environment variables and defaults."""
+
+    # Legacy fallback strictly for one-time enc::v1:: -> enc::v2:: vault migration
+    LEGACY_FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "").strip()
+
+    # Production-ready persistent secret key (DPAPI-sealed on Windows)
+    SECRET_KEY = _get_or_create_secret_key()
+
+    # Gateway key is separate from the Flask session secret — never share the two
+    GATEWAY_API_KEY = _get_or_create_gateway_key()
+
+    # Server environment — default bind is loopback-only to prevent LAN/Wi-Fi exposure
+    IS_PRODUCTION = os.getenv("FLASK_ENV") == "production" or os.getenv("ENV") == "production"
+    HOST = os.getenv("HOST", "127.0.0.1")
+    GATEWAY_HOST = os.getenv("GATEWAY_HOST", HOST)
+    PORT = int(os.getenv("PORT", 5000))
+    GATEWAY_PORT = int(os.getenv("GATEWAY_PORT", 8787))
+    GATEWAY_URL = os.getenv("GATEWAY_URL", f"http://127.0.0.1:{int(os.getenv('GATEWAY_PORT', 8787))}").rstrip("/")
+    SESSION_LIFETIME_DAYS = int(os.getenv("SESSION_LIFETIME_DAYS", 14))
+    TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() == "true"
+    FORCE_HTTPS = os.getenv("FORCE_HTTPS", "").lower() == "true"
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "").lower() == "true" or FORCE_HTTPS
+    PUBLIC_MODE = (
+        os.getenv("PUBLIC_MODE", "").lower() == "true"
+        or TRUST_PROXY_HEADERS
+        or (HOST.strip().lower() not in ("127.0.0.1", "localhost", "::1"))
+    )
+    ALLOW_LOCAL_PROVIDER_URLS = os.getenv("ALLOW_LOCAL_PROVIDER_URLS", "").lower() == "true"
+    ALLOWED_HOSTS = [
+        h.strip().lower()
+        for h in os.getenv("ALLOWED_HOSTS", "").split(",")
+        if h.strip()
+    ]
+    ADMIN_EMAILS = [
+        email.strip().lower()
+        for email in os.getenv("ADMIN_EMAILS", "").split(",")
+        if email.strip()
+    ]
+
+    # Production logging
+    LOG_DIR = BASE_DIR / "logs"
+    LOG_FILE = LOG_DIR / "app.log"
+    LOG_MAX_BYTES = 10 * 1024 * 1024  # 10 MB per log file
+    LOG_BACKUP_COUNT = 5
+    
+    # Anthropic API Configuration
+    ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+    # Optional Custom Base URL (for self-made proxy servers, custom bridges, or Ollama/OpenAI proxies)
+    ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "").strip() or None
+
+    # Multi-Account setup: 4 Claude Accounts from 4 Chrome profiles
+    INITIAL_ACCOUNTS = []
+    
+    # 1. Parse ANTHROPIC_API_KEY_1 through ANTHROPIC_API_KEY_4
+    for i in range(1, 5):
+        key = os.getenv(f"ANTHROPIC_API_KEY_{i}", "").strip()
+        name = os.getenv(f"ANTHROPIC_ACCOUNT_NAME_{i}", f"Chrome Profile {i}").strip()
+        if key and not key.startswith("replace_with"):
+            INITIAL_ACCOUNTS.append({
+                "name": name,
+                "api_key": key,
+                "monthly_budget": 5.00
+            })
+
+    # 2. Parse comma-separated ANTHROPIC_API_KEYS
+    if not INITIAL_ACCOUNTS and os.getenv("ANTHROPIC_API_KEYS"):
+        raw_keys = os.getenv("ANTHROPIC_API_KEYS", "").split(",")
+        for idx, k in enumerate(raw_keys):
+            k = k.strip()
+            if k and not k.startswith("replace_with"):
+                INITIAL_ACCOUNTS.append({
+                    "name": f"Chrome Profile {idx + 1}",
+                    "api_key": k,
+                    "monthly_budget": 5.00
+                })
+
+    # 3. Fallback to single ANTHROPIC_API_KEY if present
+    if not INITIAL_ACCOUNTS and ANTHROPIC_API_KEY and not ANTHROPIC_API_KEY.startswith("replace_with"):
+        INITIAL_ACCOUNTS.append({
+            "name": "Chrome Profile 1",
+            "api_key": ANTHROPIC_API_KEY,
+            "monthly_budget": 5.00
+        })
+
+    # Google OAuth (Direct)
+    GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+
+    # Auth0 OIDC (Google OAuth / Universal Login via Auth0)
+    _raw_auth0_domain = (
+        os.getenv("AUTH0_DOMAIN", "")
+        .strip()
+        .removeprefix("https://")
+        .removeprefix("http://")
+        .rstrip("/")
+    )
+    AUTH0_DOMAIN = _raw_auth0_domain if re.fullmatch(r"[a-zA-Z0-9.-]{3,253}", _raw_auth0_domain) else ""
+    AUTH0_CLIENT_ID = os.getenv("AUTH0_CLIENT_ID", "").strip()
+    AUTH0_CLIENT_SECRET = os.getenv("AUTH0_CLIENT_SECRET", "").strip()
+    AUTH0_GOOGLE_CONNECTION = os.getenv("AUTH0_GOOGLE_CONNECTION", "google-oauth2").strip() or "google-oauth2"
+    
+    # Allowed Gmail / Google Account emails across all 4 Chrome profiles
+    _raw_allowed = os.getenv("ALLOWED_EMAILS", "")
+    ALLOWED_EMAILS = [
+        email.strip().lower()
+        for email in _raw_allowed.split(",")
+        if email.strip()
+    ]
+
+    # Database
+    DATABASE_PATH = os.getenv("DATABASE_PATH", str(BASE_DIR / "claude_chat.db"))
+    
+    # Upload limits (Images, PDFs)
+    MAX_CONTENT_LENGTH = 32 * 1024 * 1024  # 32 MB max request size
+    ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+    ALLOWED_DOC_TYPES = {"application/pdf"}
+
+    # Claude Free Tier Model Catalog (Free web models only)
+    DEFAULT_MODELS = [
+        {
+            "id": "claude-sonnet-5-5",
+            "name": "Sonnet 5.5",
+            "description": "Most efficient for simpler tasks (Default flagship free model).",
+            "is_default": True,
+            "cost_per_m_input": 3.00,
+            "cost_per_m_output": 15.00,
+            "cost_per_m_cache_write": 3.75,
+            "cost_per_m_cache_read": 0.30,
+        },
+        {
+            "id": "claude-haiku-5-5",
+            "name": "Haiku 5.5",
+            "description": "Fast & ultra-lightweight free model for quick answers.",
+            "is_default": False,
+            "cost_per_m_input": 0.80,
+            "cost_per_m_output": 4.00,
+            "cost_per_m_cache_write": 1.00,
+            "cost_per_m_cache_read": 0.08,
+        },
+        {
+            "id": "claude-sonnet-5",
+            "name": "Sonnet 5",
+            "description": "Balanced reasoning and coding free model.",
+            "is_default": False,
+            "cost_per_m_input": 3.00,
+            "cost_per_m_output": 15.00,
+            "cost_per_m_cache_write": 3.75,
+            "cost_per_m_cache_read": 0.30,
+        },
+        {
+            "id": "claude-sonnet-4-6",
+            "name": "Sonnet 4.6",
+            "description": "Previous generation Sonnet (Available until December 8).",
+            "is_default": False,
+            "cost_per_m_input": 3.00,
+            "cost_per_m_output": 15.00,
+            "cost_per_m_cache_write": 3.75,
+            "cost_per_m_cache_read": 0.30,
+        },
+    ]
+
+    # Budget defaults
+    DEFAULT_MONTHLY_BUDGET = float(os.getenv("DEFAULT_MONTHLY_BUDGET", "5.00"))
+    BUDGET_WARNING_PCT = 0.80   # 80%: Warning banner shown
+    BUDGET_THROTTLE_PCT = 0.90  # 90%: Auto switch to cheapest model
+    BUDGET_BLOCK_PCT = 1.00     # 100%: Block new requests
+
+    # Multi-Agent Provider Catalog (single source of truth for router, adapters, and UI)
+    PROVIDER_CATALOG = {
+        "claude": {
+            "id": "claude",
+            "name": "Anthropic Claude",
+            "short_name": "Claude",
+            "badge_color": "#d97706",
+            "default_model": "claude-sonnet-5-5",
+            "models": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+            "base_url": "",
+            "strengths": "Coding, debugging, architecture, deep reasoning",
+            "is_free_tier": True,
+        },
+        "gemini": {
+            "id": "gemini",
+            "name": "Google Gemini",
+            "short_name": "Gemini",
+            "badge_color": "#2563eb",
+            "default_model": "gemini-2.5-flash",
+            "models": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "strengths": "Live web browsing (Google Search), long docs, vision",
+            "is_free_tier": True,
+        },
+        "openai": {
+            "id": "openai",
+            "name": "OpenAI ChatGPT",
+            "short_name": "ChatGPT",
+            "badge_color": "#10a37f",
+            "default_model": "gpt-4o-mini",
+            "models": ["gpt-4o-mini", "gpt-4o", "o3-mini"],
+            "base_url": "https://api.openai.com/v1",
+            "strengths": "General writing, everyday Q&A, explanations",
+            "is_free_tier": False,
+        },
+        "grok": {
+            "id": "grok",
+            "name": "xAI Grok",
+            "short_name": "Grok",
+            "badge_color": "#64748b",
+            "default_model": "grok-3-mini",
+            "models": ["grok-3-mini", "grok-3"],
+            "base_url": "https://api.x.ai/v1",
+            "strengths": "Real-time trends, news, social context, brainstorming",
+            "is_free_tier": False,
+        },
+        "groq": {
+            "id": "groq",
+            "name": "Groq Cloud",
+            "short_name": "Groq",
+            "badge_color": "#9333ea",
+            "default_model": "openai/gpt-oss-120b",
+            "models": ["openai/gpt-oss-120b", "qwen/qwen3-32b", "openai/gpt-oss-20b"],
+            "base_url": "https://api.groq.com/openai/v1",
+            "strengths": "Ultra-fast free Q&A, summaries, quick writing",
+            "is_free_tier": True,
+        },
+        "openrouter": {
+            "id": "openrouter",
+            "name": "OpenRouter",
+            "short_name": "OpenRouter",
+            "badge_color": "#0891b2",
+            "default_model": "deepseek/deepseek-r1:free",
+            "models": ["deepseek/deepseek-r1:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-coder-32b-instruct:free"],
+            "base_url": "https://openrouter.ai/api/v1",
+            "strengths": "Unified free/paid cloud router for open & frontier models",
+            "is_free_tier": True,
+        },
+    }
+
+    DEFAULT_ROUTING_RULES = {
+        "coding": ["claude", "groq", "openrouter", "openai", "gemini", "grok"],
+        "browsing": ["gemini", "grok", "openai", "openrouter", "groq", "claude"],
+        "realtime_social": ["grok", "gemini", "openai", "openrouter", "groq", "claude"],
+        "general": ["groq", "gemini", "openai", "openrouter", "grok", "claude"],
+        "vision_docs": ["gemini", "claude", "openai", "grok", "openrouter"],
+    }
+
+    MODEL_USE_CASES = {
+        "claude-sonnet-5-5": "Coding, Debugging & Complex Reasoning",
+        "claude-haiku-5-5": "Fast Code Edits & Quick Q&A",
+        "claude-sonnet-5": "Balanced Coding & Technical Docs",
+        "claude-sonnet-4-6": "Code Review, Writing & Docs",
+        "gemini-2.5-flash": "Web Browsing, Search & Long Docs",
+        "gemini-2.5-pro": "Deep Reasoning, Research & Vision",
+        "gemini-2.0-flash": "Fast Search & Summarization",
+        "gpt-4o-mini": "Everyday Q&A & Fast Writing",
+        "gpt-4o": "Writing, Analysis & Documentation",
+        "o3-mini": "Deep Reasoning & Logic",
+        "grok-3-mini": "Real-Time Trends & Fast Q&A",
+        "grok-3": "Live News, Trends & Reasoning",
+        "openai/gpt-oss-120b": "Ultra-Fast Free Q&A & Reasoning",
+        "qwen/qwen3-32b": "Fast Q&A, Math & Coding Help",
+        "openai/gpt-oss-20b": "Instant Lightweight Q&A",
+        "deepseek/deepseek-r1:free": "Deep Step-by-Step Reasoning",
+        "meta-llama/llama-3.3-70b-instruct:free": "General Q&A & Documentation",
+        "qwen/qwen-2.5-coder-32b-instruct:free": "Coding & Script Generation",
+    }

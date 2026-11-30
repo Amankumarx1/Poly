@@ -1,0 +1,437 @@
+{% extends "base.html" %}
+
+{% block title %}{{ active_conv.title if active_conv else "New conversation" }} — Poly{% endblock %}
+
+{% block content %}
+<div class="chat-container workspace-shell">
+
+  <!-- Mobile Sidebar Toggle -->
+  <button type="button" class="mobile-sidebar-toggle" id="sidebar-toggle" data-poly-click="toggleSidebar"
+    aria-label="Toggle Sidebar" aria-controls="sidebar" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      aria-hidden="true">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+
+  {% set active_nav = 'chat' %}
+  {% include "_poly_sidebar.html" %}
+
+  <!-- Main Workspace Column -->
+  <main id="main-content" tabindex="-1" class="chat-main workspace-main">
+
+    <!-- Streamlined Single-Row Chat Header -->
+    <header class="poly-topbar poly-chat-topbar">
+      <div class="poly-chat-topbar-left">
+        <h1 id="current-chat-title" class="poly-chat-title-main">{{ active_conv.title if active_conv else "New conversation" }}</h1>
+        {% if active_project %}
+        <a href="{{ url_for('projects_view') }}" data-poly-click="openSpotlight" data-spotlight-tab="projects" class="badge badge-provider poly-no-underline" title="{{ active_project.description or active_project.name }}">
+          {{ active_project.name }}
+        </a>
+        {% endif %}
+        <span class="poly-chat-meta-line text-muted">{{ active_account_count }} active &middot; 5h: {{ "{:,}".format(window_5h.total_tokens or 0) }} tok{% if window_5h.refresh_secs %} &middot; &#x21BB; {{ window_5h.refresh_text }}{% endif %}</span>
+      </div>
+
+      <div class="poly-topbar-actions">
+        <select id="chat-project-select" class="topbar-pill-select" title="Assign chat to a Poly Project" aria-label="Chat Project">
+          <option value="">No Project</option>
+          {% for proj in user_projects %}
+          <option value="{{ proj.id }}" {% if active_project_id == proj.id %}selected{% endif %}>{{ proj.name }}</option>
+          {% endfor %}
+        </select>
+
+        <!-- Auto-Pool Selector Pill -->
+        <select id="chat-account-select" class="topbar-pill-select" title="Active Account / Load Balancing Pool" aria-label="Active Account Pool">
+          <option value="auto">✦ Auto-Pool (Smart)</option>
+          {% for acc in accounts %}
+          {% if acc.is_active %}
+          <option value="{{ acc.id }}">[{{ (acc.provider or 'claude')|upper }}] {{ acc.name }} (5h: {{ "{:,}".format(acc.window_total_tokens or 0) }} tok{% if acc.window_refresh_text and acc.window_refresh_text != 'Ready' %} · ↻ {{ acc.window_refresh_text }}{% endif %}){% if acc.is_exhausted %} [⏳ {{ acc.exhausted_remaining or 'Exhausted' }}]{% endif %}</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+
+        <button type="button" class="topbar-pill-btn" id="btn-toggle-system-prompt" title="Edit System Prompt" aria-controls="system-prompt-drawer" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+          <span class="btn-text">System prompt</span>
+          <span class="badge badge-indicator {% if active_conv and active_conv.system_prompt %}badge-active{% endif %}" id="system-prompt-indicator"></span>
+        </button>
+
+        <!-- Export Markdown -->
+        <button type="button" class="topbar-pill-btn" id="btn-export-md" title="Export conversation as Markdown (.md)">
+          <span class="btn-text">Export .md</span>
+        </button>
+
+        <button type="button" class="btn-icon-ghost btn-theme-switch" data-poly-click="toggleTheme" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- System Prompt Drawer -->
+    <div class="system-prompt-drawer poly-hidden" id="system-prompt-drawer">
+      <div class="drawer-header">
+        <span class="drawer-title">System prompt (Cached)</span>
+        <button type="button" class="btn-close-sm" id="btn-close-system-prompt"
+          aria-label="Close drawer">&times;</button>
+      </div>
+      <p class="drawer-tip">Persistent instructions for this conversation thread. Cached automatically to minimize token
+        usage.</p>
+      <textarea id="system-prompt-input" rows="3"
+        placeholder="e.g. You are Poly, a helpful senior architect. Answer concisely with runnable code."
+        aria-label="System prompt input">{{ active_conv.system_prompt if active_conv else "" }}</textarea>
+      <div class="drawer-footer">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-save-system-prompt">Save prompt</button>
+      </div>
+    </div>
+
+    <!-- Poly Main Chat Workspace Card -->
+    <div class="poly-chat-workspace-box">
+
+      <!-- Messages Container -->
+      <div id="chat-live-announcer" class="poly-sr-only" aria-live="polite" aria-atomic="true"></div>
+      <div class="messages-container" id="messages-container" role="log" aria-live="off"
+        aria-label="Conversation messages">
+        {% if not messages %}
+        <div class="empty-chat-state" id="empty-state">
+          <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" class="empty-fox-hero empty-fox-clean">
+          <h3>How can Poly help?</h3>
+          <p class="empty-status-line">
+            {{ active_account_count }} active account{{ '' if active_account_count == 1 else 's' }} &middot; 5h window: {{ "{:,}".format(window_5h.total_tokens or 0) }} tok{% if window_5h.refresh_secs %} &middot; resets {{ window_5h.refresh_text }}{% endif %}
+          </p>
+
+          <div class="usecase-pills-row">
+            <button type="button" class="usecase-card usecase-pill" data-usecase="usecase:coding" data-prompt="Debug this Python function and make it production-ready: ">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+              <span>Code</span>
+            </button>
+            <button type="button" class="usecase-card usecase-pill" data-usecase="usecase:reasoning" data-prompt="Analyze the pros, cons, and step-by-step logic for: ">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+              <span>Reason</span>
+            </button>
+            <button type="button" class="usecase-card usecase-pill" data-usecase="usecase:browsing" data-prompt="Search the latest verified updates today on: ">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <span>Research</span>
+            </button>
+            <button type="button" class="usecase-card usecase-pill" data-usecase="usecase:docs" data-prompt="Summarize and write clear structured documentation for: ">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+              <span>Summarize</span>
+            </button>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Existing Messages -->
+        {% for msg in messages %}
+        <div class="message-row message-{{ msg.role }}" id="msg-{{ msg.id }}" data-id="{{ msg.id }}" {% if
+          msg.compare_group_id %} data-compare-group="{{ msg.compare_group_id }}" {% endif %}>
+          <div class="message-avatar">
+            {% if msg.role == 'user' %}
+            {% if current_user.picture %}
+            <img src="{{ current_user.picture }}" alt="User">
+            {% else %}
+            <span>{{ current_user.name[:1]|upper }}</span>
+            {% endif %}
+            {% else %}
+            <div class="poly-msg-fox-avatar">
+              <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly">
+            </div>
+            {% endif %}
+          </div>
+
+          <div class="message-bubble">
+            <div class="message-meta-header">
+              {% set p_used = msg.provider_used or 'claude' %}
+              {% set p_short = provider_catalog[p_used].short_name if p_used in provider_catalog else p_used|capitalize
+              %}
+              <span class="message-sender">{{ current_user.name if msg.role == 'user' else ('Poly · ' ~ p_short)
+                }}</span>
+              {% if msg.role == 'assistant' %}
+              {% if msg.model_used %}
+              <span class="badge badge-model">{{ msg.model_used }}</span>
+              {% endif %}
+              {% if msg.account_name %}
+              <span class="badge badge-account">{{ msg.account_name }}</span>
+              {% endif %}
+              {% if msg.route_reason %}
+              <span class="badge badge-route" title="{{ msg.route_reason }}">Smart Route</span>
+              {% endif %}
+              {% if msg.fallback_occurred %}
+              <span class="badge badge-fallback" title="{{ msg.fallback_details }}">Fallback</span>
+              {% endif %}
+              {% endif %}
+              <span class="message-timestamp">{{ msg.created_at[11:16] if msg.created_at else '' }}</span>
+            </div>
+
+            {% if msg.role == 'assistant' and msg.optimized_prompt %}
+            <details class="optimized-prompt-details">
+              <summary>✨ Prompt optimized &amp; routed{% if msg.route_reason %} — {{ msg.route_reason }}{% endif %}
+              </summary>
+              <div class="optimized-prompt-body">{{ msg.optimized_prompt }}</div>
+            </details>
+            {% endif %}
+
+            {% if msg.attachments %}
+            <div class="message-attachments-preview">
+              {% for att in msg.attachments %}
+              <div class="attachment-chip">
+                <span>{% if att.type == 'document' %}📄{% else %}🖼️{% endif %}</span>
+                <span>{{ att.name }}</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="message-text markdown-body" data-raw="{{ msg.content|e }}">
+              {{ msg.content }}
+            </div>
+
+            {% if msg.role == 'assistant' %}
+            <div class="message-actions">
+              <button type="button" class="btn-msg-action btn-copy-msg" title="Copy message">Copy</button>
+              <button type="button" class="btn-msg-action btn-regenerate" data-id="{{ msg.id }}"
+                title="Regenerate response">Regenerate</button>
+              <button type="button" class="btn-msg-action btn-switch-ai" title="Retry with another model">Switch
+                AI</button>
+              {% if msg.compare_group_id %}
+              <button type="button" class="btn-msg-action btn-keep-winner" data-id="{{ msg.id }}"
+                title="Keep this answer and discard the alternative">Keep This</button>
+              {% endif %}
+            </div>
+            {% else %}
+            <div class="user-message-actions">
+              <button type="button" class="btn-msg-action btn-edit-user-msg" data-id="{{ msg.id }}"
+                title="Edit prompt and re-run">Edit</button>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Jump to Latest Floating Button -->
+      <button type="button" id="btn-scroll-bottom" class="poly-scroll-bottom-btn poly-hidden"
+        title="Jump to latest message" aria-label="Jump to latest message">
+        ↓ Jump to latest
+      </button>
+
+      <!-- Notice Banner -->
+      <div class="stream-notice-banner poly-hidden" id="stream-notice-banner" role="status" aria-live="polite">
+        <span>⏳</span>
+        <span id="stream-notice-text">Notice</span>
+      </div>
+
+      <!-- Attachments Staging Tray -->
+      <div class="attachments-tray poly-hidden" id="attachments-tray"></div>
+
+      <!-- Poly Composer Area -->
+      <footer class="chat-input-area">
+        <div class="input-card">
+          <input type="file" id="file-upload-input" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+            multiple class="poly-hidden">
+
+          <div class="input-main-row">
+            <textarea id="chat-textarea" class="chat-input-textarea"
+              placeholder="Message Poly or type /code, /web, /qa, /docs..." aria-label="Message Poly" rows="1"
+              autofocus></textarea>
+          </div>
+
+          <div class="input-composer-bar">
+            <div class="composer-controls-left">
+              <button type="button" class="btn-composer-plus" id="btn-attach" title="Attach Image or PDF"
+                aria-label="Attach Image or PDF">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </button>
+
+              <select id="chat-model-select" class="composer-select" title="Select Use Case or AI Model"
+                aria-label="Select Use Case or AI Model">
+                <option value="auto" {% if not active_conv or not active_conv.selected_model or
+                  active_conv.selected_model=='auto' %}selected{% endif %}>
+                  ✦ Auto (Smart Router)
+                </option>
+                <optgroup label="Use Cases (Smart Auto-Route)">
+                  <option value="usecase:coding" {% if active_conv and active_conv.selected_model=='usecase:coding'
+                    %}selected{% endif %}>Coding &amp; Debugging (Claude)</option>
+                  <option value="usecase:reasoning" {% if active_conv and
+                    active_conv.selected_model=='usecase:reasoning' %}selected{% endif %}>Deep Reasoning (Claude /
+                    DeepSeek)</option>
+                  <option value="usecase:browsing" {% if active_conv and active_conv.selected_model=='usecase:browsing'
+                    %}selected{% endif %}>Web Browsing (Gemini)</option>
+                  <option value="usecase:qa" {% if active_conv and active_conv.selected_model=='usecase:qa' %}selected{%
+                    endif %}>Fast Q&amp;A (Groq / ChatGPT)</option>
+                  <option value="usecase:docs" {% if active_conv and active_conv.selected_model=='usecase:docs'
+                    %}selected{% endif %}>Docs &amp; PDFs (Gemini / Claude)</option>
+                  <option value="usecase:social" {% if active_conv and active_conv.selected_model=='usecase:social'
+                    %}selected{% endif %}>Trends &amp; Social (Grok)</option>
+                </optgroup>
+                <optgroup label="Claude Models">
+                  {% for m in available_models %}
+                  <option value="{{ m.id }}" {% if active_conv and active_conv.selected_model==m.id %}selected{% endif
+                    %}>
+                    {{ m.name }} — {{ model_use_cases.get(m.id, 'Coding & Reasoning') }}
+                  </option>
+                  {% endfor %}
+                </optgroup>
+                <optgroup label="Other Providers">
+                  {% for pid, pinfo in provider_catalog.items() if pid != 'claude' %}
+                  {% set p_ready = pid in active_providers %}
+                  {% for pmodel in pinfo.models[:2] %}
+                  {% set opt_val = pid ~ ':' ~ pmodel %}
+                  <option value="{{ opt_val }}" {% if active_conv and active_conv.selected_model==opt_val %}selected{%
+                    endif %}>
+                    {{ pinfo.short_name }}: {{ pmodel }}{% if p_ready %} ✓{% else %} [Setup]{% endif %}
+                  </option>
+                  {% endfor %}
+                  {% endfor %}
+                </optgroup>
+              </select>
+
+              <select id="chat-effort-select" class="composer-select" title="Reasoning Effort"
+                aria-label="Reasoning Effort">
+                <option value="low" {% if active_conv and active_conv.effort=='low' %}selected{% endif %}>Low</option>
+                <option value="medium" {% if not active_conv or not active_conv.effort or active_conv.effort=='medium'
+                  %}selected{% endif %}>Medium</option>
+                <option value="high" {% if active_conv and active_conv.effort=='high' %}selected{% endif %}>High
+                </option>
+                <option value="extra" {% if active_conv and active_conv.effort=='extra' %}selected{% endif %}>Extra
+                </option>
+                <option value="max" {% if active_conv and active_conv.effort=='max' %}selected{% endif %}>Max (5×)
+                </option>
+              </select>
+
+              <select id="chat-compare-model-select" class="composer-select poly-hidden"
+                title="Second AI Model for Compare Mode" aria-label="Compare AI Model">
+                <option value="gemini:gemini-2.5-flash">vs Gemini 2.5 Flash</option>
+                <option value="claude-sonnet-5-5">vs Claude Sonnet 5.5</option>
+                <option value="claude-haiku-5-5">vs Claude Haiku 5.5</option>
+                <option value="groq:openai/gpt-oss-120b">vs Groq (GPT-OSS 120B)</option>
+                <option value="grok:grok-3-mini">vs xAI Grok 3 Mini</option>
+                <option value="openai:gpt-4o-mini">vs ChatGPT 4o-mini</option>
+                <option value="openrouter:deepseek/deepseek-r1:free">vs DeepSeek R1 (Free)</option>
+              </select>
+            </div>
+
+            <div class="composer-controls-right">
+              <label class="optimize-toggle-pill" title="Optimize prompt before sending">
+                <input type="checkbox" id="chat-optimize-toggle" {% if not active_conv or active_conv.optimize_prompt
+                  !=0 %}checked{% endif %}>
+                <span>Optimize</span>
+              </label>
+
+              <label class="optimize-toggle-pill compare-toggle-pill" title="Side-by-side compare">
+                <input type="checkbox" id="chat-compare-toggle">
+                <span>Compare</span>
+              </label>
+
+              <button type="button" class="btn btn-danger btn-sm poly-hidden" id="btn-stop">Stop</button>
+              <button type="button" class="btn-poly-send" id="btn-send">Send</button>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+    </div>
+  </main>
+</div>
+
+<!-- Rename Modal -->
+<div class="modal-overlay poly-hidden" id="rename-modal" role="dialog" aria-modal="true"
+  aria-labelledby="rename-modal-title">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="rename-modal-title">Rename conversation</h3>
+      <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="rename-modal"
+        aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group poly-mb-0">
+        <label class="form-label" for="rename-input">Conversation title</label>
+        <input type="text" id="rename-input" class="form-input" maxlength="60" placeholder="Enter conversation title">
+      </div>
+      <input type="hidden" id="rename-conv-id">
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-poly-click="hideEl"
+        data-target="rename-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btn-save-conv-rename">Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<div id="poly-app-config-data" class="poly-hidden"
+  data-active-conv-id="{{ active_conv.id if active_conv else '' }}"
+  data-project-id="{{ active_project_id|default('', true) }}"
+  data-csrf-token="{{ csrf_token }}"
+  data-default-model="{{ active_conv.selected_model if active_conv else 'auto' }}"
+  data-default-effort="{{ active_conv.effort if active_conv and active_conv.effort else 'medium' }}"
+  data-default-optimize="{{ 'true' if (not active_conv or active_conv.optimize_prompt != 0) else 'false' }}"
+  data-user-name="{{ current_user.name|e }}"
+  data-chrome-available="{{ 'true' if chrome_available else 'false' }}"
+  data-chrome-profiles="{{ chrome_profiles|tojson|forceescape }}"
+  data-installed-browsers="{{ installed_browsers|tojson|forceescape }}"
+  data-provider-catalog="{{ provider_catalog|tojson|forceescape }}"></div>
+<script nonce="{{ csp_nonce }}">
+  (function () {
+    const el = document.getElementById('poly-app-config-data');
+    const ds = el ? el.dataset : {};
+    const parseJson = (raw, fallback) => { try { return raw ? JSON.parse(raw) : fallback; } catch (_) { return fallback; } };
+    window.APP_CONFIG = {
+      activeConvId: ds.activeConvId || '',
+      projectId: ds.projectId || '',
+      csrfToken: ds.csrfToken || '',
+      defaultModel: ds.defaultModel || 'auto',
+      defaultEffort: ds.defaultEffort || 'medium',
+      defaultOptimize: ds.defaultOptimize !== 'false',
+      userName: ds.userName || '',
+      chromeAvailable: ds.chromeAvailable === 'true',
+      chromeProfiles: parseJson(ds.chromeProfiles, []),
+      installedBrowsers: parseJson(ds.installedBrowsers, []),
+      providerCatalog: parseJson(ds.providerCatalog, {}),
+    };
+  })();
+
+  function toggleCompareFromHeader() {
+    const chk = document.getElementById('chat-compare-toggle');
+    if (chk) {
+      chk.checked = !chk.checked;
+      chk.dispatchEvent(new Event('change'));
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    // Activate Compare Mode when triggered via header button; ?compare=1 is handled in chat.js init()
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('new') === '1') {
+      const btnNew = document.getElementById('btn-new-chat');
+      if (btnNew && window.APP_CONFIG.activeConvId) {
+        btnNew.click();
+      }
+    }
+
+    const pendingPrompt = localStorage.getItem('poly_pending_prompt');
+    if (pendingPrompt) {
+      localStorage.removeItem('poly_pending_prompt');
+      const chatBox = document.getElementById('chat-textarea');
+      if (chatBox) {
+        chatBox.value = pendingPrompt;
+        chatBox.dispatchEvent(new Event('input', { bubbles: true }));
+        chatBox.focus();
+      }
+    }
+  });
+</script>
+<script src="{{ url_for('static', filename='js/chat.js') }}?v=poly11"></script>
+{% endblock %}

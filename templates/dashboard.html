@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}Usage &amp; analytics — Poly{% endblock %}
+
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}" integrity="{{ vendor_sri['vendor/chart.umd.min.js'] }}" crossorigin="anonymous"></script>
+{% endblock %}
+
+{% block content %}
+<div class="workspace-shell">
+  <button type="button" class="mobile-sidebar-toggle" id="sidebar-toggle" data-poly-click="toggleSidebar" aria-label="Toggle Sidebar" aria-controls="sidebar" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+
+  {% set active_nav = 'dashboard' %}
+  {% include "_poly_sidebar.html" %}
+
+  <main id="main-content" tabindex="-1" class="workspace-main">
+    <!-- Poly Topbar -->
+    <header class="poly-topbar">
+      <div class="poly-topbar-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input type="text" id="global-quick-search" placeholder="Filter usage tables..." aria-label="Filter usage tables">
+      </div>
+
+      <div class="poly-topbar-actions">
+        <button type="button" class="btn-icon-ghost btn-theme-switch" data-poly-click="toggleTheme" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-export-dashboard-csv">Export CSV</button>
+      </div>
+    </header>
+
+    <div class="workspace-scroll">
+      <div class="poly-page-header poly-page-header-compact">
+        <div>
+          <h1 class="poly-page-title">Usage &amp; analytics</h1>
+          <p class="poly-page-subtitle">5h window: {{ "{:,}".format(window_5h.total_tokens or 0) }} tokens ({{ "{:,}".format(window_5h.input_tokens or 0) }} in / {{ "{:,}".format(window_5h.output_tokens or 0) }} out) &middot; {% if window_5h.refresh_secs %}Resets in {{ window_5h.refresh_text }}{% else %}Ready{% endif %}</p>
+        </div>
+      </div>
+
+      <div id="dashboard-filter-empty" class="settings-card full-width poly-hidden poly-card-mb">
+        <div class="card-body poly-empty-card">
+          <h3>No matching usage rows</h3>
+          <p class="text-muted poly-mt-6">Try another search query or clear the table filter.</p>
+        </div>
+      </div>
+
+      {% include "_usage_stats_content.html" %}
+    </div>
+  </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<div id="poly-dash-config-data" class="poly-hidden" data-stats="{{ stats|tojson|forceescape }}"></div>
+<script nonce="{{ csp_nonce }}">
+  window.DASHBOARD_DATA = (function () {
+    try {
+      const el = document.getElementById('poly-dash-config-data');
+      return el && el.dataset.stats ? JSON.parse(el.dataset.stats) : {};
+    } catch (_) { return {}; }
+  })();
+
+  function filterDashboardRows(query) {
+    const q = (query || '').trim().toLowerCase();
+    const rows = document.querySelectorAll('.dashboard-filterable tbody tr:not([data-empty-row])');
+    let shown = 0;
+    rows.forEach(tr => {
+      const ok = !q || tr.textContent.toLowerCase().includes(q);
+      tr.classList.toggle('poly-hidden', !ok);
+      if (ok) shown += 1;
+    });
+    const emptyEl = document.getElementById('dashboard-filter-empty');
+    if (emptyEl) emptyEl.classList.toggle('poly-hidden', !(q && shown === 0));
+    if (window.PolyUI && window.PolyUI.announceFilter) window.PolyUI.announceFilter(shown, rows.length, 'table rows');
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const qs = document.getElementById('global-quick-search');
+    if (qs) qs.addEventListener('input', () => filterDashboardRows(qs.value));
+  });
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=poly5"></script>
+{% endblock %}

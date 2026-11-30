@@ -1,0 +1,448 @@
+"""auth.py — Authentication blueprint with brute-force protection, session hardening, and OAuth."""
+
+import logging
+import os
+import secrets
+from functools import wraps
+from typing import Callable, Optional, Dict, Any
+
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from authlib.integrations.flask_client import OAuth
+
+from poly.config import Config
+from poly import db, security
+
+logger = logging.getLogger("auth")
+auth_bp = Blueprint("auth", __name__)
+oauth = OAuth()
+
+
+def _auth0_configured() -> bool:
+    return bool(Config.AUTH0_DOMAIN and Config.AUTH0_CLIENT_ID and Config.AUTH0_CLIENT_SECRET)
+
+
+def _google_configured() -> bool:
+    return bool(Config.GOOGLE_CLIENT_ID and Config.GOOGLE_CLIENT_SECRET)
+
+
+def init_oauth(app) -> None:
+    """Initialize Authlib OAuth with Google and Auth0 OpenID Connect providers."""
+    oauth.init_app(app)
+    if _google_configured():
+        oauth.register(
+            name="google",
+            client_id=Config.GOOGLE_CLIENT_ID,
+            client_secret=Config.GOOGLE_CLIENT_SECRET,
+            server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+            client_kwargs={"scope": "openid email profile"},
+        )
+    if _auth0_configured():
+        oauth.register(
+            name="auth0",
+            client_id=Config.AUTH0_CLIENT_ID,
+            client_secret=Config.AUTH0_CLIENT_SECRET,
+            server_metadata_url=f"https://{Config.AUTH0_DOMAIN}/.well-known/openid-configuration",
+            client_kwargs={"scope": "openid email profile"},
+        )
+
+
+def get_current_user() -> Optional[Dict[str, Any]]:
+    """Retrieve logged-in user details from session."""
+    return session.get("user")
+
+
+def is_admin_user(user: Optional[Dict[str, Any]] = None) -> bool:
+    """
+    Determine whether the authenticated user holds workspace administrator privileges.
+    - If ADMIN_EMAILS is configured: strict membership check.
+    - In PUBLIC_MODE without ADMIN_EMAILS: only single-owner ALLOWED_EMAILS[0] (when len == 1) is admin.
+    - In local non-public loopback mode: the local operator is admin.
+    """
+    u = user or get_current_user()
+    if not u:
+        return False
+    email = (u.get("email") or "").strip().lower()
+    if not email:
+        return False
+    if Config.ADMIN_EMAILS:
+        return email in Config.ADMIN_EMAILS
+    if Config.PUBLIC_MODE:
+        return len(Config.ALLOWED_EMAILS) == 1 and email == Config.ALLOWED_EMAILS[0]
+    return True
+
+
+def admin_required(f: Callable) -> Callable:
+    """Decorator enforcing both authentication and workspace administrator privileges."""
+    @wraps(f)
+    @login_required
+    def decorated_admin(*args, **kwargs):
+        if not is_admin_user():
+            actor = (get_current_user() or {}).get("email", "unknown")
+            security.log_security_audit("admin_denied", actor=actor, detail=f"{request.method} {request.path}")
+            if request.is_json or request.path.startswith("/api/") or request.path == "/healthz":
+                return jsonify({"error": "Administrator privileges required for this action."}), 403
+            flash("Administrator privileges are required to access this page.", "danger")
+            return redirect(url_for("chat_view"))
+        return f(*args, **kwargs)
+    return decorated_admin
+
+
+def login_required(f: Callable) -> Callable:
+    """Decorator ensuring route is only accessible to authenticated & authorized users."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        user = get_current_user()
+        if not user:
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "Authentication required. Please sign in."}), 401
+            session["next_url"] = request.full_path.rstrip("?")
+            return redirect(url_for("auth.login"))
+
+        # Verify email is still on the allowlist
+        allowed = Config.ALLOWED_EMAILS
+        user_email = user.get("email", "").lower()
+        if allowed and user_email not in allowed:
+            session.clear()
+            security.log_security_audit("auth_denied_allowlist", actor=user_email, detail="Removed from ALLOWED_EMAILS")
+            flash("Your email address is no longer authorized for this personal instance.", "danger")
+            return redirect(url_for("auth.login"))
+
+        # Verify server-side session revocation epochs (global + per-user)
+        user_ep_expected = db.get_user_session_epoch(user_email)
+        sess_user_ep = session.get("_user_epoch")
+        if int(session.get("_epoch", 0)) != db.get_session_epoch() or (
+            sess_user_ep is not None and int(sess_user_ep) != user_ep_expected
+        ) or (sess_user_ep is None and user_ep_expected > 1):
+            session.clear()
+            security.log_security_audit("session_revoked", actor=user_email, detail="Session epoch invalidated")
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "Session invalidated. Please sign in again."}), 401
+            flash("Your session was invalidated by a security change. Please sign in again.", "info")
+            return redirect(url_for("auth.login"))
+
+        # Enforce sliding idle timeout (120m) and absolute session lifetime (24h)
+        import time as _time
+        now_ts = int(_time.time())
+        created_at = session.get("_created_at")
+        last_seen = session.get("_last_seen")
+        if created_at and (now_ts - int(created_at)) > 86400:
+            session.clear()
+            security.log_security_audit("session_max_lifetime", actor=user_email, detail="Expired after 24h absolute limit")
+            flash("Your session reached its 24-hour maximum lifetime. Please sign in again.", "info")
+            return redirect(url_for("auth.login"))
+        if last_seen and (now_ts - int(last_seen)) > 7200:
+            session.clear()
+            security.log_security_audit("session_idle_timeout", actor=user_email, detail="Expired after 120m inactivity")
+            flash("Your session timed out due to inactivity. Please sign in again.", "info")
+            return redirect(url_for("auth.login"))
+        session["_last_seen"] = now_ts
+
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+# ── Helper: safe open-redirect guard ──────────────────────────────────────────
+
+def _safe_redirect(url: Optional[str], fallback: str) -> str:
+    """
+    Return `url` only if it is a relative path on the same host.
+    Prevents open-redirect attacks via crafted next_url.
+    """
+    if not url:
+        return fallback
+    # Accept only relative URLs (no scheme, no leading //)
+    if url.startswith("//") or "://" in url:
+        logger.warning("Open-redirect attempt blocked: %s", url)
+        return fallback
+    if not url.startswith("/"):
+        return fallback
+    return url
+
+
+# ── Login page ────────────────────────────────────────────────────────────────
+
+@auth_bp.route("/login")
+def login():
+    """Authentication page supporting Auth0 Google Sign-In, Google OAuth, and local PIN access."""
+    if get_current_user():
+        return redirect(url_for("chat_view"))
+
+    csrf_token = security.generate_csrf_token()
+    auth0_configured = _auth0_configured()
+    google_configured = _google_configured()
+    oauth_configured = auth0_configured or google_configured
+
+    return render_template(
+        "login.html",
+        oauth_configured=oauth_configured,
+        auth0_configured=auth0_configured,
+        google_configured=google_configured,
+        auth0_domain=Config.AUTH0_DOMAIN,
+        has_allowed_emails=bool(Config.ALLOWED_EMAILS),
+        allowed_count=len(Config.ALLOWED_EMAILS),
+        pin_required=db.has_app_pin(),
+        csrf_token=csrf_token,
+    )
+
+
+def _finalize_oauth_login(userinfo: Dict[str, Any], provider_label: str):
+    """Validate verified OIDC userinfo against allowlist, rotate session, and redirect."""
+    ip = security.get_client_ip()
+    email = str(userinfo.get("email") or "").lower().strip()
+    if not email:
+        security.record_failed_login(ip)
+        flash("Authentication provider did not return an email address.", "danger")
+        return redirect(url_for("auth.login"))
+
+    if userinfo.get("email_verified") is not True:
+        security.record_failed_login(ip)
+        security.log_security_audit("oauth_unverified_email", actor=email, detail=provider_label)
+        flash("Your account email must be verified before signing in.", "danger")
+        return redirect(url_for("auth.login"))
+
+    name = str(userinfo.get("name") or email).strip() or email
+    picture = str(userinfo.get("picture") or "").strip()
+    if picture and not picture.startswith("https://"):
+        picture = ""
+
+    allowed_emails = Config.ALLOWED_EMAILS
+    if allowed_emails and email not in allowed_emails:
+        security.record_failed_login(ip)
+        logger.warning("%s login denied for %s from %s", provider_label, email, ip)
+        security.log_security_audit("oauth_denied_allowlist", actor=email, detail=provider_label)
+        flash("Access Denied: your account is not authorized for this Poly workspace.", "danger")
+        return redirect(url_for("auth.login"))
+
+    next_url = session.pop("next_url", None)
+    session.clear()
+    session["user"] = {"email": email, "name": name, "picture": picture}
+    session["_auth_provider"] = provider_label
+    session["_rotated"] = True
+    session["_epoch"] = db.get_session_epoch()
+    session["_user_epoch"] = db.get_user_session_epoch(email)
+    import time as _time
+    now_ts = int(_time.time())
+    session["_created_at"] = now_ts
+    session["_last_seen"] = now_ts
+    session.permanent = True
+    security.clear_failed_logins(ip)
+    security.generate_csrf_token()
+    security.log_security_audit("oauth_login_success", actor=email, detail=provider_label)
+
+    logger.info("%s login success: %s from %s", provider_label, email, ip)
+    flash(f"Welcome back, {name}!", "success")
+    return redirect(_safe_redirect(next_url, url_for("chat_view")))
+
+
+# ── Auth0 (Google OAuth & Universal Login) ───────────────────────────────────
+
+@auth_bp.route("/auth/auth0")
+@security.limiter.limit("30 per 5 minutes")
+def auth0_login():
+    """Redirect user to Auth0 Universal Login (defaults to Google OAuth connection)."""
+    if not _auth0_configured():
+        flash("Auth0 credentials (AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_CLIENT_SECRET) are not configured in .env.", "warning")
+        return redirect(url_for("auth.login"))
+
+    redirect_uri = url_for("auth.auth0_callback", _external=True)
+    kwargs: Dict[str, Any] = {}
+    if request.args.get("sso") != "1" and Config.AUTH0_GOOGLE_CONNECTION:
+        kwargs["connection"] = Config.AUTH0_GOOGLE_CONNECTION
+        kwargs["prompt"] = "select_account"
+    return oauth.auth0.authorize_redirect(redirect_uri, **kwargs)
+
+
+@auth_bp.route("/auth/auth0/callback")
+@security.limiter.limit("30 per 5 minutes")
+def auth0_callback():
+    """Handle callback from Auth0 OpenID Connect authentication flow."""
+    ip = security.get_client_ip()
+    if not _auth0_configured():
+        flash("Auth0 is not configured.", "danger")
+        return redirect(url_for("auth.login"))
+    if security.is_login_blocked(ip):
+        flash("Too many failed login attempts. Please wait 15 minutes.", "danger")
+        return redirect(url_for("auth.login"))
+    if request.args.get("error"):
+        err_desc = request.args.get("error_description") or request.args.get("error")
+        security.record_failed_login(ip)
+        logger.warning("Auth0 callback error from %s: %s", ip, err_desc)
+        flash(f"Auth0 sign-in failed: {err_desc}", "danger")
+        return redirect(url_for("auth.login"))
+
+    try:
+        token = oauth.auth0.authorize_access_token()
+        userinfo = token.get("userinfo")
+        if not userinfo:
+            userinfo = oauth.auth0.userinfo()
+    except Exception as e:
+        security.record_failed_login(ip)
+        logger.warning("Auth0 token exchange error from %s: %s", ip, e)
+        flash("Auth0 authentication error. Please try again.", "danger")
+        return redirect(url_for("auth.login"))
+
+    return _finalize_oauth_login(userinfo or {}, "auth0")
+
+
+# ── Direct Google OAuth flow ─────────────────────────────────────────────────
+
+@auth_bp.route("/auth/google")
+@security.limiter.limit("30 per 5 minutes")
+def google_login():
+    """Redirect user to Google OpenID Connect authentication flow."""
+    if not _google_configured():
+        flash("Google OAuth credentials are not configured in your .env file.", "warning")
+        return redirect(url_for("auth.login"))
+
+    redirect_uri = url_for("auth.google_callback", _external=True)
+    return oauth.google.authorize_redirect(redirect_uri, prompt="select_account")
+
+
+@auth_bp.route("/auth/callback")
+@security.limiter.limit("30 per 5 minutes")
+def google_callback():
+    """Handle callback from Google OAuth and verify user against email allowlist."""
+    ip = security.get_client_ip()
+
+    if not _google_configured():
+        flash("Google OAuth is not configured.", "danger")
+        return redirect(url_for("auth.login"))
+
+    if security.is_login_blocked(ip):
+        flash("Too many failed login attempts. Please wait 15 minutes.", "danger")
+        return redirect(url_for("auth.login"))
+
+    try:
+        token = oauth.google.authorize_access_token()
+        userinfo = token.get("userinfo")
+        if not userinfo:
+            userinfo = oauth.google.userinfo()
+    except Exception as e:
+        security.record_failed_login(ip)
+        logger.warning("OAuth error from %s: %s", ip, e)
+        flash("OAuth authentication error. Please try again.", "danger")
+        return redirect(url_for("auth.login"))
+
+    return _finalize_oauth_login(userinfo or {}, "google")
+
+
+# ── Logout ─────────────────────────────────────────────────────────────────────
+
+@auth_bp.route("/logout")
+@security.limiter.limit("30 per 5 minutes")
+def logout():
+    """Clear local session and optionally sign out of Auth0 session."""
+    auth_provider = session.get("_auth_provider", "")
+    session.clear()
+    if auth_provider == "auth0" and _auth0_configured():
+        from urllib.parse import urlencode
+        params = urlencode({
+            "client_id": Config.AUTH0_CLIENT_ID,
+            "returnTo": url_for("index", _external=True),
+        })
+        return redirect(f"https://{Config.AUTH0_DOMAIN}/v2/logout?{params}")
+    flash("You have been signed out successfully.", "info")
+    return redirect(url_for("auth.login"))
+
+
+# ── Dev-login (local only, no OAuth, with rate-limit & PIN) ──────────────────
+
+@auth_bp.route("/auth/dev-login", methods=["POST"])
+@security.limiter.limit("10 per 5 minutes")
+def dev_login():
+    """
+    Local workspace bypass — ONLY active when Auth0 and Google OAuth credentials are unset.
+    - Enforces optional LAN access PIN & brute-force lockout.
+    - Non-loopback LAN clients are blocked unless a LAN Access PIN is configured.
+    - Form submissions verify CSRF token.
+    """
+    ip = security.get_client_ip()
+    raw_remote = request.remote_addr or "127.0.0.1"
+
+    # Hard block: external OAuth/Auth0, PUBLIC_MODE, or proxied traffic must never bypass OAuth
+    if _auth0_configured() or _google_configured():
+        flash("External OAuth is enabled. Please sign in with Google.", "warning")
+        return redirect(url_for("auth.login"))
+
+    has_proxy_hdr = any(
+        request.headers.get(h)
+        for h in ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "CF-Connecting-IP", "X-Real-IP")
+    )
+    if Config.PUBLIC_MODE or Config.TRUST_PROXY_HEADERS or has_proxy_hdr:
+        logger.warning("Blocked dev-login in public/proxied mode from %s", ip)
+        security.log_security_audit("dev_login_blocked_public", actor=ip)
+        return jsonify({
+            "error": "Local workspace login is disabled in public or reverse-proxied deployments."
+        }), 403
+
+    # Block zero-auth dev-login over LAN/Wi-Fi unless PIN protection is enabled
+    if not security.is_loopback_ip(raw_remote) and not db.has_app_pin():
+        logger.warning("Blocked unauthenticated LAN dev-login attempt from %s (no PIN set)", raw_remote)
+        return jsonify({
+            "error": "LAN access requires a PIN or Google OAuth. Set an Access PIN in Settings on localhost first."
+        }), 403
+
+    # Always enforce session-bound CSRF validation on local workspace sign-in
+    if not security.validate_csrf_token():
+        logger.warning("Blocked dev-login with invalid/missing CSRF token from %s", ip)
+        if request.is_json:
+            return jsonify({"error": "Invalid or missing CSRF token."}), 403
+        flash("Session expired or invalid CSRF token. Please try again.", "danger")
+        return redirect(url_for("auth.login"))
+
+    # Brute-force check
+    if security.is_login_blocked(ip):
+        flash("Too many failed login attempts. Please wait 15 minutes.", "danger")
+        return redirect(url_for("auth.login"))
+
+    # Accept PIN from both JSON body (test clients) and HTML form
+    if request.is_json:
+        payload = request.get_json(silent=True) or {}
+        submitted_pin = payload.get("password", "") or payload.get("access_pin", "")
+    else:
+        submitted_pin = request.form.get("access_pin", "")
+
+    if db.has_app_pin():
+        if not db.verify_app_pin(submitted_pin):
+            security.record_failed_login(ip)
+            remaining = security.MAX_LOGIN_ATTEMPTS - security.get_attempt_count(ip)
+            logger.warning("dev-login PIN failure from %s (%d remaining)", ip, max(remaining, 0))
+            security.log_security_audit("pin_login_failed", actor="dev_login", detail=f"remaining={max(remaining, 0)}")
+            flash("Invalid access PIN / passphrase.", "danger")
+            return redirect(url_for("auth.login"))
+
+    workspace_email = Config.ALLOWED_EMAILS[0] if Config.ALLOWED_EMAILS else os.getenv("POLY_WORKSPACE_EMAIL", "workspace@poly.local").strip()
+    workspace_name = os.getenv("POLY_WORKSPACE_NAME", "Poly Workspace").strip() or "Poly Workspace"
+
+    # Regenerate session to prevent session fixation
+    session.clear()
+    session["user"] = {
+        "email": workspace_email,
+        "name": workspace_name,
+        "picture": "",
+    }
+    session["_rotated"] = True
+    session["_epoch"] = db.get_session_epoch()
+    session["_user_epoch"] = db.get_user_session_epoch(workspace_email)
+    import time as _time
+    now_ts = int(_time.time())
+    session["_created_at"] = now_ts
+    session["_last_seen"] = now_ts
+    session.permanent = True
+    security.clear_failed_logins(ip)
+    security.generate_csrf_token()   # issue fresh CSRF token
+    security.log_security_audit("workspace_login_success", actor=workspace_email)
+
+    logger.info("Workspace login success from %s as %s", ip, workspace_email)
+    flash("Signed in to Poly workspace.", "info")
+    return redirect(url_for("chat_view"))

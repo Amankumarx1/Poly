@@ -1,0 +1,59 @@
+# ── Python ──────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.Python
+
+# ── Virtual environment ──────────────────────────────────────────────────
+venv/
+env/
+.venv/
+ENV/
+
+# ── SECRET FILES — NEVER COMMIT ─────────────────────────────────────────
+.env
+.secret_key
+.gateway_key
+.vault_key
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*_secret*
+*_credentials*
+
+# ── Database ─────────────────────────────────────────────────────────────
+claude_chat.db
+claude_chat.db-shm
+claude_chat.db-wal
+*.db
+*.db-shm
+*.db-wal
+backups/
+
+# ── Logs ─────────────────────────────────────────────────────────────────
+logs/
+*.log
+
+# ── OS / IDE ─────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ── Test artifacts ───────────────────────────────────────────────────────
+scratch/
+.pytest_cache/
+htmlcov/
+.coverage
+

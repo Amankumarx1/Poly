@@ -1,0 +1,1569 @@
+{% extends "base.html" %}
+
+{% block title %}Providers &amp; Settings — Poly{% endblock %}
+
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}" integrity="{{ vendor_sri['vendor/chart.umd.min.js'] }}" crossorigin="anonymous"></script>
+{% endblock %}
+
+{% block content %}
+<div class="workspace-shell {% if embed_mode %}poly-settings-embed{% endif %}">
+  {% if not embed_mode %}
+  <button type="button" class="mobile-sidebar-toggle" id="sidebar-toggle" data-poly-click="toggleSidebar"
+    aria-label="Toggle Sidebar" aria-controls="sidebar" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+
+  {% set active_nav = 'settings' %}
+  {% include "_poly_sidebar.html" %}
+  {% endif %}
+
+  <main id="main-content" tabindex="-1" class="workspace-main">
+    {% if not embed_mode %}
+    <!-- Poly Topbar -->
+    <header class="poly-topbar">
+      <div class="poly-topbar-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input type="text" id="global-quick-search" placeholder="Filter settings or providers..." aria-label="Filter settings or providers">
+      </div>
+
+      <div class="poly-topbar-actions">
+        <button type="button" class="btn-icon-ghost btn-theme-switch" data-poly-click="toggleTheme" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+    {% endif %}
+
+    <div class="workspace-scroll">
+      <div class="poly-page-header poly-page-header-tight">
+        <div>
+          <h1 class="poly-page-title">Providers &amp; settings</h1>
+          <p class="poly-page-subtitle">{{ active_account_count }} active account{{ '' if active_account_count == 1 else 's' }} &middot; 5h pool: {{ "{:,}".format(window_5h.total_tokens or 0) }} tok{% if window_5h.refresh_secs %} &middot; resets {{ window_5h.refresh_text }}{% endif %}</p>
+        </div>
+        <div class="poly-page-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-test-all-agents">Test All Agents</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-all-settings">Save changes</button>
+        </div>
+      </div>
+
+      <!-- Separated Settings Section Tabs -->
+      <div class="poly-pill-tabs poly-pill-tabs-pad" role="tablist" aria-label="Settings sections">
+        <button type="button" class="poly-tab-chip active" id="tab-providers-section" role="tab" aria-selected="true" aria-controls="providers-section" data-section="providers-section">Providers &amp; Pool</button>
+        <button type="button" class="poly-tab-chip" id="tab-usage-section" role="tab" aria-selected="false" aria-controls="usage-section" data-section="usage-section">Usage &amp; Stats</button>
+        <button type="button" class="poly-tab-chip" id="tab-gateway-section" role="tab" aria-selected="false" aria-controls="gateway-section" data-section="gateway-section">Custom Gateway</button>
+        <button type="button" class="poly-tab-chip" id="tab-security-section" role="tab" aria-selected="false" aria-controls="security-section" data-section="security-section">Security &amp; Theme</button>
+        <button type="button" class="poly-tab-chip" id="tab-routing-section" role="tab" aria-selected="false" aria-controls="routing-section" data-section="routing-section">Smart Routing</button>
+        <button type="button" class="poly-tab-chip" id="tab-pricing-section" role="tab" aria-selected="false" aria-controls="pricing-section" data-section="pricing-section">Pricing &amp; Fallback</button>
+      </div>
+
+      <div id="settings-filter-empty" class="settings-card full-width poly-hidden poly-card-mb">
+        <div class="card-body poly-empty-card">
+          <h3>No matching settings sections</h3>
+          <p class="text-muted poly-mt-6">Try another keyword or clear the search box.</p>
+        </div>
+      </div>
+
+      <!-- TAB 1: Providers & Pool -->
+      <section id="providers-section" class="poly-tab-panel" role="tabpanel" aria-labelledby="tab-providers-section">
+        <!-- Connected Provider Overview Strip -->
+        <div class="poly-providers-strip">
+          {% for pid in ['claude', 'gemini', 'groq'] %}
+          {% set pinfo = provider_catalog[pid] %}
+          {% set is_conn = pid in active_providers %}
+          <div class="poly-provider-mini-card">
+            <div class="poly-provider-mini-top">
+              <div class="poly-row-gap-6">
+                <span class="badge badge-provider provider-{{ pid }}">{{ pinfo.short_name|upper }}</span>
+                <span class="badge {% if is_conn %}badge-success{% else %}badge-warning{% endif %}">
+                  {{ 'Connected' if is_conn else 'Not connected' }}
+                </span>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm btn-config-provider"
+                data-provider="{{ pid }}">Configure</button>
+            </div>
+            <strong class="poly-text-14">{{ pinfo.name }}</strong>
+            <span class="text-muted poly-text-12">{{ pinfo.strengths }}</span>
+          </div>
+          {% endfor %}
+        </div>
+
+        <div class="settings-grid">
+          <!-- Connected AI Agents & Profiles Table -->
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>Connected accounts &amp; Claude Chrome profiles</h2>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-open-add-account">+ Add AI Agent / Key</button>
+            </div>
+            <div class="card-body">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Connected accounts and 5h tokens table">
+                <table class="pricing-table">
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Profile / Account</th>
+                      <th>Default Model</th>
+                      <th>Credential</th>
+                      <th>5h Tokens / Refresh</th>
+                      <th>Status</th>
+                      <th>Active</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="accounts-table-body">
+                    {% for acc in accounts %}
+                    {% set p_id = acc.provider or 'claude' %}
+                    {% set p_short = provider_catalog[p_id].short_name if p_id in provider_catalog else p_id|capitalize %}
+                    <tr data-id="{{ acc.id }}">
+                      <td><span class="badge badge-provider provider-{{ p_id }}">{{ p_short }}</span></td>
+                      <td>
+                        <strong>{{ acc.name }}</strong>
+                        {% if acc.base_url and (p_id == 'claude' or acc.base_url != provider_catalog.get(p_id,
+                        {}).get('base_url', '')) %}
+                        <span class="badge badge-route" title="Custom Gateway: {{ acc.base_url }}">Gateway</span>
+                        {% endif %}
+                      </td>
+                      <td><code class="poly-text-12">{{ acc.default_model or '-' }}</code></td>
+                      <td><code>{{ acc.masked_key }}</code></td>
+                      <td>
+                        <strong>{{ "{:,}".format(acc.window_total_tokens or 0) }} tok</strong>
+                        <div class="text-muted poly-text-11">
+                          {% if (acc.window_refresh_secs or 0) > 0 %}↻ {{ acc.window_refresh_text }}{% else %}✓ Ready (5h){% endif %}
+                        </div>
+                      </td>
+                      <td>
+                        <span
+                          class="badge {% if acc.status == 'blocked' %}badge-danger{% elif acc.status in ['throttled', 'warning', 'exhausted'] %}badge-warning{% else %}badge-success{% endif %}">
+                          {{ acc.status|upper }}{% if acc.exhausted_remaining %} ({{ acc.exhausted_remaining }}){% endif %}
+                        </span>
+                      </td>
+                      <td>
+                        <input type="checkbox" class="chk-toggle-account" data-id="{{ acc.id }}" aria-label="Toggle {{ acc.name|e }}" {% if acc.is_active %}checked{% endif %}>
+                      </td>
+                      <td class="poly-nowrap">
+                        <button type="button" class="btn btn-sm btn-secondary btn-test-account" data-id="{{ acc.id }}">Test</button>
+                        <button type="button" class="btn btn-sm btn-secondary btn-edit-account" data-id="{{ acc.id }}"
+                          data-name="{{ acc.name|e }}" data-budget="{{ acc.monthly_budget }}" data-provider="{{ p_id|e }}"
+                          data-model="{{ (acc.default_model or '')|e }}"
+                          data-baseurl="{{ (acc.base_url or '')|e }}">Edit</button>
+                        <button type="button" class="btn btn-sm btn-danger btn-delete-account"
+                          data-id="{{ acc.id }}" data-name="{{ acc.name|e }}" aria-label="Remove account {{ acc.name|e }}">✕</button>
+                      </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                      <td colspan="8" class="text-center text-muted poly-p-24">
+                        No AI accounts connected yet. Add Gemini, Groq, OpenRouter, Grok, ChatGPT, or sync Chrome profiles.
+                      </td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+
+              {% if installed_browsers %}
+              <div class="budget-thresholds-info poly-mt-18">
+                <h4>Local Browser Profiles (1-Click Sync to claude.ai)</h4>
+                <p class="text-muted poly-mb-10">
+                  Choose any installed browser below, or load unpacked extension from <code>{{ extension_dir }}</code>
+                </p>
+                <div class="poly-row-gap-8-wrap poly-mb-12">
+                  <a href="{{ url_for('api_download_extension') }}" id="btn-download-extension"
+                    download="poly-chrome-extension.zip" class="btn btn-sm btn-primary">Download Extension (.zip)</a>
+                  <button type="button" class="btn btn-sm btn-secondary"
+                    data-poly-click="copyText" data-copy-text="{{ extension_dir|e }}"
+                    data-copy-toast="Extension folder path copied.">Copy Unpacked Path</button>
+                  <button type="button" class="btn btn-sm btn-secondary" id="btn-copy-ext-page"
+                    data-poly-click="copyText" data-copy-text="chrome://extensions"
+                    data-copy-toast="Copied chrome://extensions — open a new tab, enable Developer mode, and load the extracted folder.">Copy chrome://extensions</button>
+                </div>
+                <div class="poly-row-gap-8-wrap poly-mb-12">
+                  <select id="settings-browser-select" class="form-select poly-mw-220" aria-label="Select installed browser">
+                    {% for br in installed_browsers %}
+                    <option value="{{ br.id }}">{{ br.name }} ({{ br.profile_count }} profiles)</option>
+                    {% endfor %}
+                  </select>
+                  <input type="text" id="new-chrome-profile-name" class="form-input poly-mw-260"
+                    placeholder="New profile label (e.g. Claude Profile 5)" aria-label="New browser profile label">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-create-chrome-profile-settings">
+                    + Create &amp; Open Browser Profile
+                  </button>
+                </div>
+                <div class="settings-chrome-grid" id="settings-browser-profiles-grid">
+                  {% for cp in chrome_profiles %}
+                  <div class="settings-chrome-card">
+                    <div class="settings-chrome-meta">
+                      <strong>{{ cp.name }}</strong>
+                      <span class="text-muted poly-text-12">{{ cp.email or cp.directory }}</span>
+                    </div>
+                    <div class="poly-row-gap-8">
+                      <span class="badge {% if cp.is_synced %}badge-success{% else %}badge-model{% endif %}">
+                        {{ 'Synced' if cp.is_synced else 'Not Linked' }}
+                      </span>
+                      <button type="button" class="btn btn-sm btn-primary btn-launch-chrome-settings"
+                        data-browser="{{ cp.browser_id or 'chrome' }}" data-dir="{{ cp.directory|e }}">
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                  {% endfor %}
+                </div>
+              </div>
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- 5h Session Token State -->
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>5h Session Token Pool</h2>
+              <span class="badge {% if window_5h.refresh_secs %}badge-warning{% else %}badge-success{% endif %}">
+                {% if window_5h.refresh_secs %}↻ {{ window_5h.refresh_text }}{% else %}READY (5H){% endif %}
+              </span>
+            </div>
+            <div class="card-body">
+              <div class="budget-stats-row">
+                <div><span class="stat-label">5h Tokens</span>
+                  <div class="stat-val">{{ "{:,}".format(window_5h.total_tokens or 0) }}</div>
+                </div>
+                <div><span class="stat-label">5h Requests</span>
+                  <div class="stat-val">{{ "{:,}".format(window_5h.requests or 0) }}</div>
+                </div>
+                <div><span class="stat-label">Next Refresh</span>
+                  <div class="stat-val">{{ window_5h.refresh_text or 'Ready' }}</div>
+                </div>
+              </div>
+              <div class="progress-bar-bg progress-bar-lg" role="meter" aria-label="5-hour rolling token cycle progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ window_5h.elapsed_pct or 0 }}" aria-valuetext="{{ '{:,}'.format(window_5h.total_tokens or 0) }} tokens used in active 5-hour cycle, refreshes {{ window_5h.refresh_text or 'Ready' }}">
+                <div class="progress-bar-fill fill-orange" data-pct="{{ window_5h.elapsed_pct or 0 }}"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Usage & Stats -->
+      <section id="usage-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-usage-section">
+        <div class="poly-page-header poly-page-header-compact">
+          <div>
+            <h2 class="poly-page-title poly-text-18">Usage &amp; stats</h2>
+            <p class="poly-page-subtitle">Monitor 5h model token windows, gateway telemetry, and token activity across your workspace.</p>
+          </div>
+          <div class="poly-page-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-dashboard-csv">Export CSV</button>
+          </div>
+        </div>
+        {% include "_usage_stats_content.html" %}
+      </section>
+
+      <!-- TAB 3: Custom Gateway -->
+      <section id="gateway-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-gateway-section">
+        <div class="settings-grid">
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>Custom AI Gateway (Anthropic &amp; OpenAI Proxy · Port {{ gateway_info.port }})</h2>
+              <span id="gw-status-pill"
+                class="badge {% if gateway_info.online %}badge-success{% else %}badge-danger{% endif %}">
+                {% if gateway_info.online %}ONLINE{% else %}OFFLINE{% endif %}
+              </span>
+            </div>
+            <div class="card-body">
+              <p class="text-muted">
+                Point Claude Code, Cursor, Cline, or external SDKs to this local DPAPI-secured gateway to share your
+                active account pool.
+              </p>
+              <div class="gateway-details-grid">
+                <div class="gateway-detail-item">
+                  <span class="text-muted">Anthropic Base URL:</span>
+                  <code>{{ gateway_info.url }}</code>
+                </div>
+                <div class="gateway-detail-item">
+                  <span class="text-muted">OpenAI Base URL:</span>
+                  <code>{{ gateway_info.url }}/v1</code>
+                </div>
+                <div class="gateway-detail-item">
+                  <span class="text-muted">Virtual Key:</span>
+                  <code id="gw-masked-key">{{ gateway_info.masked_key }}</code>
+                  <button type="button" id="gw-copy-key-btn" class="btn btn-sm btn-secondary">Copy Key</button>
+                  <button type="button" id="gw-rotate-key-btn" class="btn btn-sm btn-secondary">Rotate Key</button>
+                </div>
+                <div class="gateway-detail-item">
+                  <span class="text-muted">Active Pool:</span>
+                  <strong id="gw-pool-count">{{ gateway_info.active_claude_accounts }}</strong> Claude accounts
+                </div>
+              </div>
+
+              <hr class="poly-divider">
+              <div class="poly-row-between-wrap poly-mb-10">
+                <div>
+                  <strong class="poly-text-13">Scoped Client Keys</strong>
+                  <div class="text-muted poly-text-12">Issue per-tool keys (Claude Code, Cursor, scripts) with
+                    instant revocation and no credit caps.</div>
+                </div>
+                <div class="poly-row-gap-8-wrap">
+                  <input type="text" id="gw-client-label" class="form-input poly-w-160"
+                    placeholder="Label (e.g. Cursor)" aria-label="Scoped client key label">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-issue-gw-client">+ Issue Scoped
+                    Key</button>
+                </div>
+              </div>
+
+              <div id="gw-one-time-key-banner" class="poly-key-banner poly-hidden">
+                <div class="poly-row-between-wrap poly-mb-8">
+                  <strong class="poly-text-12">Save this key now — it won't be shown in full again:</strong>
+                  <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="gw-one-time-key-banner" aria-label="Dismiss key banner">&times;</button>
+                </div>
+                <div class="poly-row-gap-8-wrap">
+                  <code id="gw-one-time-key-val" class="poly-select-all"></code>
+                  <button type="button" class="btn btn-sm btn-secondary" id="btn-copy-one-time-gw">Copy</button>
+                </div>
+              </div>
+
+              <div id="gw-clients-list" class="poly-col-gap-8">
+                {% if gateway_clients %}
+                {% for client in gateway_clients %}
+                <div class="gateway-detail-item poly-row-between-wrap" id="gw-client-row-{{ client.id }}">
+                  <div class="poly-row-gap-10-wrap">
+                    <strong>{{ client.label }}</strong>
+                    <code>{{ client.key_preview }}</code>
+                    <span class="text-muted poly-text-12">Unlimited</span>
+                  </div>
+                  <div class="poly-row-gap-10-wrap">
+                    <label class="poly-check-label-sm">
+                      <input type="checkbox" class="chk-toggle-gw-client" data-id="{{ client.id }}" {% if client.is_active %}checked{% endif %}>
+                      <span>Active</span>
+                    </label>
+                    <button type="button" class="btn btn-sm btn-secondary btn-delete-gw-client" data-id="{{ client.id }}">Revoke</button>
+                  </div>
+                </div>
+                {% endfor %}
+                {% else %}
+                <div class="text-muted poly-text-12">No scoped client keys issued yet.</div>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Security & Theme -->
+      <section id="security-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-security-section">
+        <div class="settings-grid">
+          <div class="settings-card">
+            <div class="card-header">
+              <h2>Security &amp; Access PIN</h2>
+              <span class="badge {% if pin_enabled %}badge-success{% else %}badge-model{% endif %}">
+                {% if pin_enabled %}PIN ENABLED{% else %}LOCALHOST ONLY{% endif %}
+              </span>
+            </div>
+            <div class="card-body">
+              <p class="text-muted poly-mb-12">
+                Secrets are sealed with Windows DPAPI + AES-256-GCM vault encryption. Optional PIN protects login if you ever enable LAN access.
+              </p>
+              <div class="poly-row-gap-12-wrap">
+                <input type="password" id="app-pin-input" class="form-input poly-mw-260"
+                  placeholder="{% if pin_enabled %}Enter new passphrase to change...{% else %}Set 10+ char passphrase (optional)...{% endif %}" aria-label="Workspace Access PIN or passphrase">
+                {% if pin_enabled %}
+                <label class="poly-check-label">
+                  <input type="checkbox" id="clear-app-pin-toggle">
+                  <span>Remove PIN protection</span>
+                </label>
+                {% endif %}
+              </div>
+              <div class="poly-pin-pair-box">
+                <strong class="poly-text-12">Browser Extension Pairing Token:</strong>
+                <code id="ext-pairing-preview">••••••••••••</code>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-ext-token">Copy Token</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-rotate-ext-token">Rotate Token</button>
+                <a href="{{ url_for('api_download_extension') }}" download="poly-chrome-extension.zip"
+                  class="btn btn-primary btn-sm">Download Extension (.zip)</a>
+                <span class="text-muted poly-text-11-5">Extract ZIP, load in <code>chrome://extensions</code> (Developer mode), and paste this pairing token.</span>
+              </div>
+              <div class="poly-mt-14 poly-row-gap-10-wrap">
+                <a href="/api/workspace/export" class="btn btn-secondary btn-sm">Export Workspace Bundle (.json)</a>
+                <label class="btn btn-secondary btn-sm poly-cursor-pointer">
+                  Import Workspace (.json)
+                  <input type="file" id="workspace-import-file" accept=".json,application/json" class="poly-hidden">
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-snapshot-backup">Snapshot SQLite Backup</button>
+                <span class="text-muted poly-text-12">Export/import projects, prompts &amp; chats (secrets excluded). Encrypted AEAD snapshot saves locally.</span>
+              </div>
+              <div id="workspace-import-status" class="text-muted poly-mt-8 poly-text-12"></div>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <div class="card-header">
+              <h2>Workspace Theme</h2>
+            </div>
+            <div class="card-body">
+              <p class="text-muted poly-mb-12">Switch between Poly Dark (Obsidian #0B0C0F) and Light Studio theme.</p>
+              <div class="poly-row-gap-10-wrap">
+                <button type="button" class="btn btn-secondary btn-sm" data-poly-click="setTheme" data-theme="dark">Dark (Default)</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-poly-click="setTheme" data-theme="light">Light Studio</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: Smart Routing -->
+      <section id="routing-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-routing-section">
+        <div class="settings-grid">
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>Smart Task Routing</h2>
+            </div>
+            <div class="card-body">
+              <div class="routing-rules-grid">
+                {% set category_labels = [
+                ('coding', 'Coding, Debugging & Architecture', 'Recommended: Anthropic Claude'),
+                ('browsing', 'Live Web Browsing & Current Info', 'Recommended: Google Gemini (Google Search)'),
+                ('realtime_social', 'Real-Time Trends & Social Context', 'Recommended: xAI Grok / Gemini'),
+                ('general', 'Everyday Q&A, Writing & Summaries', 'Recommended: Groq Free / ChatGPT / Gemini'),
+                ('vision_docs', 'Long Documents & Images', 'Recommended: Google Gemini / Claude')
+                ] %}
+                {% for cat_key, cat_title, cat_hint in category_labels %}
+                {% set current_chain = routing_rules.get(cat_key, []) %}
+                {% set primary_prov = current_chain[0] if current_chain else 'claude' %}
+                <div class="routing-rule-row">
+                  <div class="routing-rule-info">
+                    <strong>{{ cat_title }}</strong>
+                    <span class="text-muted poly-text-12">{{ cat_hint }}</span>
+                  </div>
+                  <select class="form-select routing-rule-select poly-mw-240" data-category="{{ cat_key }}" aria-label="{{ cat_title }}">
+                    {% for pid, pinfo in provider_catalog.items() %}
+                    <option value="{{ pid }}" {% if primary_prov==pid %}selected{% endif %}>
+                      {{ pinfo.name }}{% if pid in active_providers %} (Connected ✓){% endif %}
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>Optimization &amp; Caching</h2>
+            </div>
+            <div class="card-body">
+              <div class="form-check-toggle poly-mb-16">
+                <input type="checkbox" id="prompt-caching-toggle" {% if settings.prompt_caching_enabled %}checked{% endif %}>
+                <label for="prompt-caching-toggle">
+                  <strong>Enable Prompt Caching</strong>
+                  <span class="text-muted poly-sub-block">Reuses long context &amp; system prompts to save up to 90% input tokens.</span>
+                </label>
+              </div>
+              <div class="form-check-toggle">
+                <input type="checkbox" id="prompt-optimizer-toggle" {% if settings.prompt_optimizer_enabled %}checked{% endif %}>
+                <label for="prompt-optimizer-toggle">
+                  <strong>Automatic Prompt Optimizer</strong>
+                  <span class="text-muted poly-sub-block">Refines prompts for the target provider before streaming.</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: Pricing & Fallback -->
+      <section id="pricing-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-pricing-section">
+        <div class="settings-grid">
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>Model Fallback Chain</h2>
+            </div>
+            <div class="card-body">
+              <div class="fallback-chain-builder" id="fallback-chain-builder">
+                {% for model_id in fallback_chain %}
+                <div class="chain-item" data-id="{{ model_id }}">
+                  <span class="chain-order-num">{{ loop.index }}</span>
+                  <div class="chain-info">
+                    <strong class="chain-name">{{ models[model_id].name if model_id in models else model_id }}</strong>
+                    <code class="chain-id text-muted">{{ model_id }}</code>
+                  </div>
+                  <div class="chain-actions">
+                    <button type="button" class="btn btn-sm btn-secondary btn-move-chain" data-dir="-1" aria-label="Move {{ model_id }} up">▲</button>
+                    <button type="button" class="btn btn-sm btn-secondary btn-move-chain" data-dir="1" aria-label="Move {{ model_id }} down">▼</button>
+                  </div>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>Per-Model Pricing ($ / 1M Tokens)</h2>
+            </div>
+            <div class="card-body">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Per-model pricing table">
+                <table class="pricing-table" id="pricing-table">
+                  <thead>
+                    <tr>
+                      <th>Model Name</th>
+                      <th>Model ID</th>
+                      <th>Input ($/MTok)</th>
+                      <th>Output ($/MTok)</th>
+                      <th>Cache Write</th>
+                      <th>Cache Read</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for mid, m in models.items() %}
+                    <tr data-id="{{ mid }}">
+                      <td><input type="text" class="table-input m-name poly-mw-170" value="{{ m.name }}" aria-label="{{ mid }} name"></td>
+                      <td><code>{{ mid }}</code></td>
+                      <td><input type="number" step="0.01" min="0" class="table-input m-in" value="{{ m.cost_per_m_input }}" aria-label="{{ mid }} input cost"></td>
+                      <td><input type="number" step="0.01" min="0" class="table-input m-out" value="{{ m.cost_per_m_output }}" aria-label="{{ mid }} output cost"></td>
+                      <td><input type="number" step="0.01" min="0" class="table-input m-cw" value="{{ m.cost_per_m_cache_write }}" aria-label="{{ mid }} cache write cost"></td>
+                      <td><input type="number" step="0.01" min="0" class="table-input m-cr" value="{{ m.cost_per_m_cache_read }}" aria-label="{{ mid }} cache read cost"></td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- Modal: Add AI Agent / Account -->
+<div class="modal-overlay poly-hidden" id="add-account-modal" role="dialog" aria-modal="true" aria-labelledby="add-acc-modal-title">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="add-acc-modal-title">Add AI Agent / Account Key</h3>
+      <button type="button" class="btn-close-sm" data-poly-click="hideEl"
+        data-target="add-account-modal" aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label" for="acc-provider-select">AI Provider</label>
+        <select id="acc-provider-select" class="form-select">
+          {% for pid, pinfo in provider_catalog.items() %}
+          <option value="{{ pid }}">{{ pinfo.name }}{% if pinfo.is_free_tier %} (Free Tier){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="acc-name-input">Label / Account Name</label>
+        <input type="text" id="acc-name-input" class="form-input" placeholder="e.g. Gemini Free Key or Groq Personal">
+      </div>
+      {% if installed_browsers %}
+      <div class="form-group budget-thresholds-info poly-mb-12" id="add-acc-browser-section">
+        <label class="form-label" for="add-acc-browser-select">Connect Using Installed Browser (claude.ai)</label>
+        <div class="poly-row-gap-8-wrap poly-mb-8">
+          <select id="add-acc-browser-select" class="form-select" aria-label="Choose browser installed on system">
+            {% for br in installed_browsers %}
+            <option value="{{ br.id }}">{{ br.name }} ({{ br.profile_count }} profiles)</option>
+            {% endfor %}
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-modal-create-browser-profile">
+            + Open New Browser Profile
+          </button>
+          <a href="{{ url_for('api_download_extension') }}" download="poly-chrome-extension.zip"
+            class="btn btn-secondary btn-sm">Download Extension (.zip)</a>
+        </div>
+        <div id="add-acc-browser-note" class="text-muted poly-text-12 poly-mb-8"></div>
+        <div id="add-acc-browser-profiles" class="poly-row-gap-8-wrap"></div>
+      </div>
+      {% endif %}
+      <div class="form-group">
+        <label class="form-label" for="acc-key-input">API Key / Claude Session Cookie</label>
+        <input type="password" id="acc-key-input" class="form-input"
+          placeholder="sk-ant-sid... / AIza... / gsk_... / xai-... / sk-...">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="acc-model-input">Default Model ID</label>
+        <input type="text" id="acc-model-input" class="form-input" value="claude-sonnet-5-5">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="acc-base-url-input">Custom Gateway / Base URL <span class="text-muted">(Optional)</span></label>
+        <input type="text" id="acc-base-url-input" class="form-input"
+          placeholder="e.g. https://gateway.ai.cloudflare.com/v1/...">
+      </div>
+      <div id="add-acc-test-result" class="text-muted poly-text-12-5 poly-mt-6"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" id="btn-test-new-acc">Test Key</button>
+      <button type="button" class="btn btn-secondary" data-poly-click="hideEl"
+        data-target="add-account-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btn-submit-add-acc">Add Account</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Edit Account -->
+<div class="modal-overlay poly-hidden" id="edit-account-modal" role="dialog" aria-modal="true" aria-labelledby="edit-acc-modal-title">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="edit-acc-modal-title">Edit AI Account</h3>
+      <button type="button" class="btn-close-sm" data-poly-click="hideEl"
+        data-target="edit-account-modal" aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-acc-id">
+      <div class="form-group">
+        <label class="form-label" for="edit-acc-provider-select">AI Provider</label>
+        <select id="edit-acc-provider-select" class="form-select">
+          {% for pid, pinfo in provider_catalog.items() %}
+          <option value="{{ pid }}">{{ pinfo.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="edit-acc-name-input">Profile / Account Label</label>
+        <input type="text" id="edit-acc-name-input" class="form-input">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="edit-acc-model-input">Default Model ID</label>
+        <input type="text" id="edit-acc-model-input" class="form-input">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="edit-acc-base-url-input">Custom Gateway / Base URL <span class="text-muted">(Optional)</span></label>
+        <input type="text" id="edit-acc-base-url-input" class="form-input">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="edit-acc-key-input">Replace API Key (leave blank to keep current)</label>
+        <input type="password" id="edit-acc-key-input" class="form-input" placeholder="Paste new key...">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-poly-click="hideEl"
+        data-target="edit-account-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btn-submit-edit-acc">Update</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<div id="poly-settings-config-data" class="poly-hidden"
+  data-stats="{{ stats|tojson|forceescape }}"
+  data-provider-catalog="{{ provider_catalog|tojson|forceescape }}"
+  data-routing-rules="{{ routing_rules|tojson|forceescape }}"
+  data-installed-browsers="{{ installed_browsers|tojson|forceescape }}"></div>
+<script nonce="{{ csp_nonce }}">
+  const _cfgDs = (document.getElementById('poly-settings-config-data') || {}).dataset || {};
+  const _parseCfg = (raw, fb) => { try { return raw ? JSON.parse(raw) : fb; } catch (_) { return fb; } };
+  window.DASHBOARD_DATA = _parseCfg(_cfgDs.stats, {});
+  const PROVIDER_CATALOG = _parseCfg(_cfgDs.providerCatalog, {});
+  const EXISTING_ROUTING_RULES = _parseCfg(_cfgDs.routingRules, {});
+  const INSTALLED_BROWSERS = _parseCfg(_cfgDs.installedBrowsers, []);
+
+  let activeSettingsTab = 'providers-section';
+  const SETTINGS_TABS = ['providers-section', 'usage-section', 'gateway-section', 'security-section', 'routing-section', 'pricing-section'];
+
+  function switchSettingsTab(id, opts = {}) {
+    if (!SETTINGS_TABS.includes(id)) id = 'providers-section';
+    activeSettingsTab = id;
+    const qs = document.getElementById('global-quick-search');
+    if (qs && qs.value) {
+      qs.value = '';
+    }
+    document.querySelectorAll('.poly-tab-chip[data-section]').forEach(c => {
+      const active = c.dataset.section === id;
+      c.classList.toggle('active', active);
+      c.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('.poly-tab-panel').forEach(panel => {
+      const show = panel.id === id;
+      panel.classList.toggle('poly-hidden', !show);
+      panel.style.display = show ? 'block' : 'none';
+    });
+    document.querySelectorAll('.settings-card').forEach(c => c.classList.remove('poly-hidden'));
+    const strip = document.querySelector('.poly-providers-strip');
+    if (strip) strip.classList.remove('poly-hidden');
+    const emptyEl = document.getElementById('settings-filter-empty');
+    if (emptyEl) emptyEl.classList.add('poly-hidden');
+    if (opts.updateHash !== false && window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', '#' + id);
+    }
+    if (id === 'usage-section' && typeof window.renderPolyCharts === 'function') {
+      requestAnimationFrame(() => window.renderPolyCharts());
+    }
+    if (opts.scrollTop) {
+      const sc = document.querySelector('.workspace-scroll');
+      if (sc) sc.scrollTop = 0;
+    }
+  }
+
+  function filterSettingsCards(q) {
+    const query = (q || '').trim().toLowerCase();
+    if (!query) {
+      switchSettingsTab(activeSettingsTab, { updateHash: false });
+      const totalCards = document.querySelectorAll('.poly-tab-panel .settings-card').length;
+      if (window.PolyUI && window.PolyUI.announceFilter) window.PolyUI.announceFilter(totalCards, totalCards, 'settings sections');
+      return;
+    }
+    const panels = Array.from(document.querySelectorAll('.poly-tab-panel'));
+    let shown = 0;
+    let totalCards = 0;
+    panels.forEach(panel => {
+      const cards = Array.from(panel.querySelectorAll('.settings-card'));
+      totalCards += cards.length;
+      let panelMatches = 0;
+      cards.forEach(card => {
+        const ok = card.textContent.toLowerCase().includes(query);
+        card.classList.toggle('poly-hidden', !ok);
+        if (ok) {
+          shown += 1;
+          panelMatches += 1;
+        }
+      });
+      const strip = panel.querySelector('.poly-providers-strip');
+      let stripMatch = false;
+      if (strip) {
+        stripMatch = strip.textContent.toLowerCase().includes(query);
+        strip.classList.toggle('poly-hidden', !stripMatch);
+      }
+      const showPanel = panelMatches > 0 || stripMatch;
+      panel.classList.toggle('poly-hidden', !showPanel);
+      panel.style.display = showPanel ? 'block' : 'none';
+    });
+    const emptyEl = document.getElementById('settings-filter-empty');
+    if (emptyEl) emptyEl.classList.toggle('poly-hidden', shown > 0);
+    if (window.PolyUI && window.PolyUI.announceFilter) window.PolyUI.announceFilter(shown, totalCards, 'settings sections');
+  }
+
+  function openAddAccountModalFor(pid) {
+    openAddAccountModal();
+    const sel = document.getElementById('acc-provider-select');
+    if (sel) {
+      sel.value = pid;
+      onAddProviderChange();
+    }
+  }
+
+  function getInstalledBrowser(bid) {
+    return (INSTALLED_BROWSERS || []).find(b => b.id === bid) || (INSTALLED_BROWSERS || [])[0] || null;
+  }
+
+  function renderSettingsBrowserProfiles() {
+    const sel = document.getElementById('settings-browser-select');
+    const grid = document.getElementById('settings-browser-profiles-grid');
+    const createBtn = document.getElementById('btn-create-chrome-profile-settings');
+    if (!sel || !grid) return;
+    const br = getInstalledBrowser(sel.value);
+    if (!br) return;
+    if (createBtn) createBtn.textContent = `+ Create & Open ${br.name} Profile`;
+    grid.innerHTML = '';
+    const profiles = br.profiles || [];
+    if (!profiles.length) {
+      const empty = document.createElement('div');
+      empty.className = 'text-muted poly-text-12';
+      empty.textContent = `No existing profiles detected in ${br.name}. Enter a label above to create one.`;
+      grid.appendChild(empty);
+      return;
+    }
+    profiles.forEach(cp => {
+      const card = document.createElement('div');
+      card.className = 'settings-chrome-card';
+      const meta = document.createElement('div');
+      meta.className = 'settings-chrome-meta';
+      const strong = document.createElement('strong');
+      strong.textContent = cp.name || cp.directory;
+      const sub = document.createElement('span');
+      sub.className = 'text-muted poly-text-12';
+      sub.textContent = cp.email || cp.directory || '';
+      meta.append(strong, sub);
+
+      const right = document.createElement('div');
+      right.className = 'poly-row-gap-8';
+      const badge = document.createElement('span');
+      badge.className = `badge ${cp.is_synced ? 'badge-success' : 'badge-model'}`;
+      badge.textContent = cp.is_synced ? 'Synced' : 'Not Linked';
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'btn btn-sm btn-primary btn-launch-chrome-settings';
+      openBtn.textContent = 'Open';
+      openBtn.addEventListener('click', () => launchChromeProfileSettings(cp.directory, openBtn, br.id));
+      right.append(badge, openBtn);
+      card.append(meta, right);
+      grid.appendChild(card);
+    });
+  }
+
+  function renderModalBrowserProfiles() {
+    const sel = document.getElementById('add-acc-browser-select');
+    const listEl = document.getElementById('add-acc-browser-profiles');
+    const noteEl = document.getElementById('add-acc-browser-note');
+    const createBtn = document.getElementById('btn-modal-create-browser-profile');
+    if (!sel || !listEl) return;
+    const br = getInstalledBrowser(sel.value);
+    if (!br) return;
+    if (createBtn) createBtn.textContent = `+ Create & Open in ${br.name}`;
+    if (noteEl) {
+      noteEl.textContent = br.supports_extension
+        ? `Opens claude.ai in ${br.name} (supports 1-click extension auto-sync) — or paste a key below.`
+        : `Opens claude.ai in ${br.name}. Sign in and paste sessionKey below to connect.`;
+    }
+    listEl.innerHTML = '';
+    (br.profiles || []).forEach(cp => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-secondary btn-sm';
+      const label = cp.email ? `${cp.name} (${cp.email})` : (cp.name || cp.directory);
+      btn.textContent = `Open ${label}`;
+      btn.addEventListener('click', () => launchChromeProfileSettings(cp.directory, btn, br.id));
+      listEl.appendChild(btn);
+    });
+  }
+
+  function onAddProviderChange() {
+    const pid = document.getElementById('acc-provider-select').value;
+    const info = PROVIDER_CATALOG[pid] || {};
+    document.getElementById('acc-model-input').value = info.default_model || '';
+    document.getElementById('acc-base-url-input').value = info.base_url || '';
+    const nameEl = document.getElementById('acc-name-input');
+    if (!nameEl.value.trim()) {
+      nameEl.placeholder = `e.g. ${info.short_name || pid} Key`;
+    }
+    const brSection = document.getElementById('add-acc-browser-section');
+    if (brSection) {
+      const showBrowser = pid === 'claude' && (INSTALLED_BROWSERS || []).length > 0;
+      brSection.classList.toggle('poly-hidden', !showBrowser);
+      if (showBrowser) renderModalBrowserProfiles();
+    }
+    document.getElementById('add-acc-test-result').textContent = info.strengths ? `Best for: ${info.strengths}` : '';
+  }
+
+  function openAddAccountModal() {
+    window.PolyUI.openModal('add-account-modal');
+    onAddProviderChange();
+    document.getElementById('acc-name-input').focus();
+  }
+
+  function closeAddAccountModal() {
+    window.PolyUI.closeModal('add-account-modal');
+  }
+
+  function openEditAccountModal(id, name, budget, provider, defaultModel, baseUrl) {
+    document.getElementById('edit-acc-id').value = id;
+    document.getElementById('edit-acc-name-input').value = name;
+    document.getElementById('edit-acc-key-input').value = '';
+    const budgetEl = document.getElementById('edit-acc-budget-input');
+    if (budgetEl) budgetEl.value = budget || 0;
+    document.getElementById('edit-acc-provider-select').value = provider || 'claude';
+    document.getElementById('edit-acc-model-input').value = defaultModel || '';
+    document.getElementById('edit-acc-base-url-input').value = baseUrl || '';
+    window.PolyUI.openModal('edit-account-modal');
+    document.getElementById('edit-acc-name-input').focus();
+  }
+
+  function closeEditAccountModal() {
+    window.PolyUI.closeModal('edit-account-modal');
+  }
+
+  async function testNewAccountCredentials(btn) {
+    const provider = document.getElementById('acc-provider-select').value;
+    const api_key = document.getElementById('acc-key-input').value.trim();
+    const model = document.getElementById('acc-model-input').value.trim();
+    const base_url = document.getElementById('acc-base-url-input').value.trim();
+    const statusEl = document.getElementById('add-acc-test-result');
+    if (!api_key) {
+      statusEl.textContent = 'Enter an API key / sessionKey first.';
+      return;
+    }
+    btn.disabled = true;
+    statusEl.textContent = 'Testing connection...';
+    try {
+      const res = await fetch('/api/providers/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, api_key, model, base_url })
+      });
+      const data = await res.json();
+      statusEl.textContent = (data.ok ? '✅ ' : '❌ ') + data.message;
+    } catch (err) {
+      statusEl.textContent = '❌ Test error: ' + err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function testExistingAccount(id, btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '...';
+    try {
+      const res = await fetch(`/api/accounts/${id}/test`, { method: 'POST' });
+      const data = await res.json();
+      window.PolyUI.toast(data.message || 'Check finished.', data.ok ? 'success' : 'error');
+    } catch (err) {
+      window.PolyUI.toast('Error: ' + err.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  }
+
+  async function testAllAccounts(btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = 'Testing...';
+    try {
+      const res = await fetch('/api/accounts/test-all', { method: 'POST' });
+      const data = await res.json();
+      const results = data.results || [];
+      if (!results.length) {
+        window.PolyUI.toast('No active accounts configured.', 'info');
+      } else {
+        const passed = results.filter(r => r.ok).length;
+        window.PolyUI.toast(`Agent check complete: ${passed}/${results.length} connected.`, passed === results.length ? 'success' : 'warning', 5000);
+      }
+    } catch (err) {
+      window.PolyUI.toast('Test All failed: ' + err.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  }
+
+  async function copyGatewayKey(btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/gateway/reveal-key', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.api_key) {
+        await window.PolyUI.copyText(data.api_key, btn, 'Gateway API key copied to clipboard.');
+      } else {
+        window.PolyUI.toast(data.error || 'Could not retrieve gateway key.', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast('Failed to copy key: ' + err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function rotateGatewayKey(btn) {
+    const ok = await window.PolyUI.confirm({
+      title: 'Rotate Gateway Virtual Key?',
+      message: 'Existing IDE/CLI tools will lose access until updated with the new sk-gw-... key.',
+      confirmText: 'Rotate Key',
+      dangerous: true,
+    });
+    if (!ok) return;
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = 'Rotating...';
+    try {
+      const res = await fetch('/api/gateway/rotate-key', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        document.getElementById('gw-masked-key').textContent = data.masked_key;
+        if (data.one_time_key) {
+          const banner = document.getElementById('gw-one-time-key-banner');
+          const valEl = document.getElementById('gw-one-time-key-val');
+          if (banner && valEl) {
+            valEl.textContent = data.one_time_key;
+            banner.classList.remove('poly-hidden');
+            banner.style.display = 'block';
+          }
+          await window.PolyUI.copyText(data.one_time_key, null, 'New Gateway Key generated & copied.');
+        } else {
+          window.PolyUI.toast('Gateway key rotated.', 'success', 3000);
+        }
+      } else {
+        window.PolyUI.toast(data.error || 'Failed to rotate key.', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error rotating key: ' + err.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  }
+
+  async function submitAddAccount() {
+    const provider = document.getElementById('acc-provider-select').value;
+    const name = document.getElementById('acc-name-input').value.trim();
+    const key = document.getElementById('acc-key-input').value.trim();
+    const default_model = document.getElementById('acc-model-input').value.trim();
+    const base_url = document.getElementById('acc-base-url-input').value.trim();
+    const accBudgetEl = document.getElementById('acc-budget-input');
+    const budget = accBudgetEl ? (parseFloat(accBudgetEl.value) || 0) : 0;
+
+    if (!name || !key) {
+      window.PolyUI.toast('Please provide both an account name and an API key.', 'warning');
+      return;
+    }
+
+    const submitBtn = document.getElementById('btn-submit-add-acc');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const res = await fetch('/api/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, name, api_key: key, default_model, base_url, monthly_budget: budget })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        window.location.reload();
+      } else {
+        window.PolyUI.toast(data.error || 'Failed to add account', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast(err.message, 'error');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
+  async function submitEditAccount() {
+    const id = document.getElementById('edit-acc-id').value;
+    const provider = document.getElementById('edit-acc-provider-select').value;
+    const name = document.getElementById('edit-acc-name-input').value.trim();
+    const key = document.getElementById('edit-acc-key-input').value.trim();
+    const default_model = document.getElementById('edit-acc-model-input').value.trim();
+    const base_url = document.getElementById('edit-acc-base-url-input').value.trim();
+    const editBudgetEl = document.getElementById('edit-acc-budget-input');
+    const budget = editBudgetEl ? (parseFloat(editBudgetEl.value) || 0) : 0;
+
+    if (!name) {
+      window.PolyUI.toast('Profile / Account Label cannot be empty.', 'warning');
+      return;
+    }
+
+    const payload = { provider, name, default_model, base_url, monthly_budget: budget };
+    if (key) payload.api_key = key;
+
+    const submitBtn = document.getElementById('btn-submit-edit-acc');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        window.location.reload();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        window.PolyUI.toast(data.error || 'Failed to update account.', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast(err.message, 'error');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
+  async function toggleAccountActive(id, isActive, chkEl) {
+    try {
+      const res = await fetch(`/api/accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: isActive })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Status update failed');
+      }
+      window.PolyUI.toast(isActive ? 'Account enabled in pool.' : 'Account paused.', 'info', 1800);
+    } catch (err) {
+      if (chkEl) chkEl.checked = !isActive;
+      window.PolyUI.toast('Error updating status: ' + err.message, 'error');
+    }
+  }
+
+  async function deleteAccount(id, name) {
+    const ok = await window.PolyUI.confirm({
+      title: 'Remove connected account?',
+      message: `Remove "${name || 'this account'}" from your workspace pool?`,
+      confirmText: 'Remove Account',
+      dangerous: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await fetch(`/api/accounts/${id}`, { method: 'DELETE' });
+      if (res.ok) window.location.reload();
+      else {
+        const data = await res.json().catch(() => ({}));
+        window.PolyUI.toast(data.error || 'Failed to remove account.', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error: ' + err.message, 'error');
+    }
+  }
+
+  let settingsDirty = false;
+  function markSettingsDirty() {
+    settingsDirty = true;
+    const btn = document.getElementById('btn-save-all-settings');
+    if (btn && !btn.dataset.dirty) {
+      btn.dataset.dirty = '1';
+      btn.textContent = 'Save changes *';
+    }
+  }
+
+  function moveChainItem(btn, direction) {
+    const item = btn.closest('.chain-item');
+    if (direction === -1 && item.previousElementSibling) {
+      item.parentNode.insertBefore(item, item.previousElementSibling);
+      markSettingsDirty();
+    } else if (direction === 1 && item.nextElementSibling) {
+      item.parentNode.insertBefore(item.nextElementSibling, item);
+      markSettingsDirty();
+    }
+    updateChainNumbers();
+  }
+
+  function updateChainNumbers() {
+    document.querySelectorAll('.chain-item').forEach((item, index) => {
+      item.querySelector('.chain-order-num').textContent = index + 1;
+    });
+  }
+
+  async function saveAllSettings() {
+    const budgetInputEl = document.getElementById('monthly-budget-input');
+    const monthlyBudget = budgetInputEl ? (parseFloat(budgetInputEl.value) || 0) : 0;
+    const promptCaching = document.getElementById('prompt-caching-toggle').checked;
+    const promptOptimizer = document.getElementById('prompt-optimizer-toggle').checked;
+    const chainItems = document.querySelectorAll('.chain-item');
+    const fallbackChain = Array.from(chainItems).map(el => el.getAttribute('data-id'));
+
+    const updatedRules = Object.assign({}, EXISTING_ROUTING_RULES);
+    document.querySelectorAll('.routing-rule-select').forEach(sel => {
+      const cat = sel.getAttribute('data-category');
+      const chosen = sel.value;
+      const oldList = Array.isArray(updatedRules[cat]) ? updatedRules[cat] : Object.keys(PROVIDER_CATALOG);
+      updatedRules[cat] = [chosen].concat(oldList.filter(p => p !== chosen));
+    });
+
+    const tableRows = document.querySelectorAll('#pricing-table tbody tr');
+    const modelPricing = [];
+    tableRows.forEach(tr => {
+      modelPricing.push({
+        id: tr.getAttribute('data-id'),
+        name: tr.querySelector('.m-name').value,
+        cost_per_m_input: parseFloat(tr.querySelector('.m-in').value) || 0,
+        cost_per_m_output: parseFloat(tr.querySelector('.m-out').value) || 0,
+        cost_per_m_cache_write: parseFloat(tr.querySelector('.m-cw').value) || 0,
+        cost_per_m_cache_read: parseFloat(tr.querySelector('.m-cr').value) || 0
+      });
+    });
+
+    try {
+      const pinInput = document.getElementById('app-pin-input');
+      const clearPinEl = document.getElementById('clear-app-pin-toggle');
+      const payload = {
+        monthly_budget: monthlyBudget,
+        fallback_chain: fallbackChain,
+        prompt_caching_enabled: promptCaching,
+        prompt_optimizer_enabled: promptOptimizer,
+        routing_rules: updatedRules,
+        model_pricing: modelPricing
+      };
+      if (clearPinEl && clearPinEl.checked) {
+        payload.clear_app_pin = true;
+      } else if (pinInput && pinInput.value.trim()) {
+        payload.app_access_pin = pinInput.value.trim();
+      }
+
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        settingsDirty = false;
+        window.PolyUI.toast('Settings saved successfully!', 'success', 2000);
+        setTimeout(() => window.location.reload(), 650);
+      } else {
+        window.PolyUI.toast(data.error || 'Unknown error saving settings', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error saving settings: ' + err.message, 'error');
+    }
+  }
+
+  async function launchChromeProfileSettings(profileDir, btn, browserId = '') {
+    const sel = document.getElementById('settings-browser-select');
+    const chosenBrowser = browserId || (sel ? sel.value : 'chrome') || 'chrome';
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = 'Opening...';
+    try {
+      const res = await fetch('/api/chrome/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ browser: chosenBrowser, profile_directory: profileDir })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        btn.innerHTML = '✓ Opened';
+        window.PolyUI.toast((data.message || 'Browser profile launched.') + ' Syncing session...', 'success', 3500);
+        setTimeout(() => { window.location.reload(); }, 4500);
+      } else {
+        window.PolyUI.toast(data.error || 'Could not launch browser profile', 'error');
+        btn.innerHTML = orig;
+        btn.disabled = false;
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error: ' + err.message, 'error');
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  }
+
+  async function createNewChromeProfileSettings(btn, customBrowserId = '', customNameInputId = 'new-chrome-profile-name') {
+    const sel = document.getElementById('settings-browser-select');
+    const chosenBrowser = customBrowserId || (sel ? sel.value : 'chrome') || 'chrome';
+    const nameInput = document.getElementById(customNameInputId);
+    const name = nameInput ? nameInput.value.trim() : '';
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = 'Creating...';
+    try {
+      const res = await fetch('/api/chrome/profiles/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ browser: chosenBrowser, name })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        window.PolyUI.toast((data.message || 'Profile created') + ' Sign into claude.ai & sync.', 'success', 4500);
+        setTimeout(() => window.location.reload(), 1200);
+      } else {
+        window.PolyUI.toast(data.error || 'Could not create browser profile', 'error');
+        btn.innerHTML = orig;
+        btn.disabled = false;
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error: ' + err.message, 'error');
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  }
+
+  async function issueGatewayClientKey(btn) {
+    const labelEl = document.getElementById('gw-client-label');
+    const limitEl = document.getElementById('gw-client-limit');
+    const label = (labelEl && labelEl.value.trim()) || 'Workspace Tool';
+    const daily_limit = parseFloat((limitEl && limitEl.value) || '0') || 0;
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = 'Issuing...';
+    try {
+      const res = await fetch('/api/gateway/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label, daily_limit })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to issue scoped key');
+      const client = data.client || {};
+      const banner = document.getElementById('gw-one-time-key-banner');
+      const valEl = document.getElementById('gw-one-time-key-val');
+      if (banner && valEl && client.one_time_key) {
+        valEl.textContent = client.one_time_key;
+        banner.classList.remove('poly-hidden');
+        banner.style.display = 'block';
+      }
+      if (labelEl) labelEl.value = '';
+      const listEl = document.getElementById('gw-clients-list');
+      if (listEl && client.id) {
+        const emptyHint = listEl.querySelector('.text-muted:only-child');
+        if (emptyHint) emptyHint.remove();
+        const row = document.createElement('div');
+        row.className = 'gateway-detail-item poly-row-between-wrap';
+        row.id = `gw-client-row-${client.id}`;
+        const left = document.createElement('div');
+        left.className = 'poly-row-gap-10-wrap';
+        const strong = document.createElement('strong');
+        strong.textContent = client.label || label;
+        const code = document.createElement('code');
+        code.textContent = client.key_preview || '';
+        const cap = document.createElement('span');
+        cap.className = 'text-muted poly-text-12';
+        cap.textContent = 'Unlimited';
+        left.append(strong, code, cap);
+        const right = document.createElement('div');
+        right.className = 'poly-row-gap-10-wrap';
+        const lbl = document.createElement('label');
+        lbl.className = 'poly-check-label-sm';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = true;
+        chk.addEventListener('change', () => toggleGatewayClientKey(client.id, chk.checked));
+        const spn = document.createElement('span');
+        spn.textContent = 'Active';
+        lbl.append(chk, spn);
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-sm btn-secondary';
+        delBtn.textContent = 'Revoke';
+        delBtn.addEventListener('click', () => deleteGatewayClientKey(client.id));
+        right.append(lbl, delBtn);
+        row.append(left, right);
+        listEl.prepend(row);
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error issuing scoped key: ' + err.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  }
+
+  function copyOneTimeClientKey(btn) {
+    const valEl = document.getElementById('gw-one-time-key-val');
+    if (!valEl) return;
+    window.PolyUI.copyText(valEl.textContent, btn, 'Key copied to clipboard.');
+  }
+
+  async function toggleGatewayClientKey(clientId, isActive) {
+    try {
+      const res = await fetch(`/api/gateway/clients/${encodeURIComponent(clientId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !!isActive })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Toggle failed');
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error updating client key: ' + err.message, 'error');
+      window.location.reload();
+    }
+  }
+
+  async function deleteGatewayClientKey(clientId) {
+    const ok = await window.PolyUI.confirm({
+      title: 'Revoke scoped gateway key?',
+      message: 'Any tool or IDE using this scoped key will lose access immediately.',
+      confirmText: 'Revoke Key',
+      dangerous: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await fetch(`/api/gateway/clients/${encodeURIComponent(clientId)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Revoke failed');
+      }
+      const row = document.getElementById(`gw-client-row-${clientId}`);
+      if (row) row.remove();
+      const listEl = document.getElementById('gw-clients-list');
+      if (listEl && !listEl.querySelector('.gateway-detail-item')) {
+        listEl.innerHTML = '<div class="text-muted poly-text-12">No scoped client keys issued yet.</div>';
+      }
+      window.PolyUI.toast('Scoped key revoked.', 'success', 2400);
+    } catch (err) {
+      window.PolyUI.toast('Error revoking client key: ' + err.message, 'error');
+    }
+  }
+
+  async function createDatabaseBackupBtn(btn) {
+    const orig = btn.innerHTML;
+    const statusEl = document.getElementById('workspace-import-status');
+    btn.disabled = true;
+    btn.innerHTML = 'Backing up...';
+    try {
+      const res = await fetch('/api/database/backup', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Backup failed');
+      if (statusEl) statusEl.textContent = '✓ Encrypted AEAD snapshot created: ' + (data.backup_file || 'ok');
+      window.PolyUI.toast('Encrypted database snapshot saved.', 'success', 2600);
+    } catch (err) {
+      window.PolyUI.toast('Backup error: ' + err.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  }
+
+  async function handleWorkspaceImportFile(inputEl) {
+    const file = inputEl.files && inputEl.files[0];
+    if (!file) return;
+    const statusEl = document.getElementById('workspace-import-status');
+    try {
+      const text = await file.text();
+      const bundle = JSON.parse(text);
+      const preRes = await fetch('/api/workspace/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bundle, apply: false })
+      });
+      const preview = await preRes.json();
+      if (!preRes.ok) throw new Error(preview.error || 'Invalid workspace bundle');
+      const ok = await window.PolyUI.confirm({
+        title: 'Merge workspace bundle?',
+        message: `Dry-Run: +${preview.added_projects} projects, +${preview.added_prompts} templates, +${preview.added_conversations} chats, +${preview.added_messages} messages. Existing items are never overwritten.`,
+        confirmText: 'Merge Import',
+        dangerous: false,
+      });
+      if (!ok) {
+        if (statusEl) statusEl.textContent = 'Import cancelled.';
+        return;
+      }
+      const appRes = await fetch('/api/workspace/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bundle, apply: true })
+      });
+      const result = await appRes.json();
+      if (!appRes.ok) throw new Error(result.error || 'Import failed');
+      if (statusEl) {
+        statusEl.textContent = `✓ Imported ${result.added_projects} projects, ${result.added_prompts} prompts, ${result.added_conversations} chats, ${result.added_messages} messages.`;
+      }
+      window.PolyUI.toast('Workspace bundle imported.', 'success', 3200);
+    } catch (err) {
+      window.PolyUI.toast('Import error: ' + err.message, 'error');
+    } finally {
+      inputEl.value = '';
+    }
+  }
+
+  async function manageExtensionPairingToken(rotate, btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = rotate ? 'Rotating...' : 'Loading...';
+    try {
+      const res = await fetch('/api/extension/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rotate: !!rotate })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
+      const prevEl = document.getElementById('ext-pairing-preview');
+      if (prevEl && data.masked) prevEl.textContent = data.masked;
+      if (data.token) {
+        await window.PolyUI.copyText(data.token, btn, rotate ? 'Extension token rotated & copied.' : 'Extension token copied.');
+      } else {
+        btn.innerHTML = orig;
+      }
+    } catch (err) {
+      window.PolyUI.toast('Extension token error: ' + err.message, 'error');
+      btn.innerHTML = orig;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const qs = document.getElementById('global-quick-search');
+    if (qs) qs.addEventListener('input', () => filterSettingsCards(qs.value));
+    const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', () => fn(el)); };
+    bind('btn-test-all-agents', testAllAccounts);
+    bind('btn-save-all-settings', () => saveAllSettings());
+    bind('btn-open-add-account', () => openAddAccountModal());
+    bind('btn-create-chrome-profile-settings', createNewChromeProfileSettings);
+    bind('gw-copy-key-btn', copyGatewayKey);
+    bind('gw-rotate-key-btn', rotateGatewayKey);
+    bind('btn-issue-gw-client', issueGatewayClientKey);
+    bind('btn-copy-one-time-gw', copyOneTimeClientKey);
+    bind('btn-copy-ext-token', (el) => manageExtensionPairingToken(false, el));
+    bind('btn-rotate-ext-token', (el) => manageExtensionPairingToken(true, el));
+    bind('btn-snapshot-backup', createDatabaseBackupBtn);
+    bind('btn-test-new-acc', testNewAccountCredentials);
+    bind('btn-submit-add-acc', () => submitAddAccount());
+    bind('btn-submit-edit-acc', () => submitEditAccount());
+
+    const accProvSel = document.getElementById('acc-provider-select');
+    if (accProvSel) accProvSel.addEventListener('change', onAddProviderChange);
+    const settingsBrowserSel = document.getElementById('settings-browser-select');
+    if (settingsBrowserSel) {
+      settingsBrowserSel.addEventListener('change', renderSettingsBrowserProfiles);
+      renderSettingsBrowserProfiles();
+    }
+    const modalBrowserSel = document.getElementById('add-acc-browser-select');
+    if (modalBrowserSel) modalBrowserSel.addEventListener('change', renderModalBrowserProfiles);
+    bind('btn-modal-create-browser-profile', (el) => {
+      const mSel = document.getElementById('add-acc-browser-select');
+      createNewChromeProfileSettings(el, mSel ? mSel.value : 'chrome', 'acc-name-input');
+    });
+    const impFile = document.getElementById('workspace-import-file');
+    if (impFile) impFile.addEventListener('change', () => handleWorkspaceImportFile(impFile));
+
+    const tabChips = Array.from(document.querySelectorAll('.poly-tab-chip[data-section]'));
+    tabChips.forEach((c, idx) => {
+      c.addEventListener('click', () => switchSettingsTab(c.dataset.section, { scrollTop: true }));
+      c.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const next = tabChips[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabChips.length) % tabChips.length];
+          next.focus();
+          switchSettingsTab(next.dataset.section);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          tabChips[0].focus();
+          switchSettingsTab(tabChips[0].dataset.section);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          tabChips[tabChips.length - 1].focus();
+          switchSettingsTab(tabChips[tabChips.length - 1].dataset.section);
+        }
+      });
+    });
+    const topUsageBtn = document.getElementById('btn-topbar-usage-tab');
+    if (topUsageBtn) {
+      topUsageBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        switchSettingsTab('usage-section', { scrollTop: true });
+      });
+    }
+    const initHash = (window.location.hash || '').replace(/^#/, '');
+    switchSettingsTab(SETTINGS_TABS.includes(initHash) ? initHash : 'providers-section', { updateHash: false });
+    window.addEventListener('hashchange', () => {
+      const h = (window.location.hash || '').replace(/^#/, '');
+      if (SETTINGS_TABS.includes(h)) switchSettingsTab(h, { updateHash: false });
+    });
+    document.querySelectorAll('.btn-config-provider').forEach(b => b.addEventListener('click', () => openAddAccountModalFor(b.dataset.provider)));
+    document.querySelectorAll('.chk-toggle-account').forEach(chk => chk.addEventListener('change', () => toggleAccountActive(chk.dataset.id, chk.checked, chk)));
+    document.querySelectorAll('.btn-test-account').forEach(b => b.addEventListener('click', () => testExistingAccount(b.dataset.id, b)));
+    document.querySelectorAll('.btn-edit-account').forEach(b => b.addEventListener('click', () => openEditAccountModal(b.dataset.id, b.dataset.name, parseFloat(b.dataset.budget || '5'), b.dataset.provider, b.dataset.model, b.dataset.baseurl)));
+    document.querySelectorAll('.btn-delete-account').forEach(b => b.addEventListener('click', () => deleteAccount(b.dataset.id, b.dataset.name)));
+    document.querySelectorAll('.btn-launch-chrome-settings').forEach(b => b.addEventListener('click', () => launchChromeProfileSettings(b.dataset.dir, b)));
+    document.querySelectorAll('.chk-toggle-gw-client').forEach(chk => chk.addEventListener('change', () => toggleGatewayClientKey(chk.dataset.id, chk.checked)));
+    document.querySelectorAll('.btn-delete-gw-client').forEach(b => b.addEventListener('click', () => deleteGatewayClientKey(b.dataset.id)));
+    document.querySelectorAll('.btn-move-chain').forEach(b => b.addEventListener('click', () => moveChainItem(b, parseInt(b.dataset.dir, 10))));
+
+    const clearPinEl = document.getElementById('clear-app-pin-toggle');
+    const pinInputEl = document.getElementById('app-pin-input');
+    if (clearPinEl && pinInputEl) {
+      clearPinEl.addEventListener('change', () => {
+        pinInputEl.disabled = clearPinEl.checked;
+        if (clearPinEl.checked) pinInputEl.value = '';
+        markSettingsDirty();
+      });
+    }
+    ['#app-pin-input', '#monthly-budget-input', '#prompt-caching-toggle', '#prompt-optimizer-toggle'].forEach(sel => {
+      const el = document.querySelector(sel);
+      if (el) el.addEventListener('input', markSettingsDirty);
+      if (el && el.type === 'checkbox') el.addEventListener('change', markSettingsDirty);
+    });
+    document.querySelectorAll('.routing-rule-select, #pricing-table input').forEach(el => {
+      el.addEventListener('change', markSettingsDirty);
+    });
+    window.addEventListener('beforeunload', (e) => {
+      if (settingsDirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+  });
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=poly5"></script>
+{% endblock %}

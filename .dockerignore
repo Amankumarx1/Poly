@@ -1,0 +1,12 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.git/
+.gitignore
+.env
+claude_chat_backup_*.db
+scratch/
+test_*.py
+verify_*.py

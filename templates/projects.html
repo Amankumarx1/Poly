@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+
+{% block title %}Projects — Poly{% endblock %}
+
+{% block content %}
+<div class="workspace-shell">
+  <button type="button" class="mobile-sidebar-toggle" id="sidebar-toggle" data-poly-click="toggleSidebar"
+    aria-label="Toggle Sidebar" aria-controls="sidebar" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      aria-hidden="true">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+  {% set active_nav = 'projects' %}
+  {% include "_poly_sidebar.html" %}
+
+  <main id="main-content" tabindex="-1" class="workspace-main">
+    <header class="poly-topbar">
+      <div class="poly-topbar-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input type="text" id="global-quick-search" placeholder="Filter projects..." aria-label="Filter projects">
+      </div>
+      <div class="poly-topbar-actions">
+        <button type="button" class="btn-icon-ghost btn-theme-switch" data-poly-click="toggleTheme"
+          title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-create-project">+ New project</button>
+      </div>
+    </header>
+
+    <div class="workspace-scroll">
+      <div class="poly-page-header poly-page-header-compact">
+        <div>
+          <h1 class="poly-page-title">Projects</h1>
+          <p class="poly-page-subtitle">{{ projects|length }} project{{ '' if projects|length == 1 else 's' }} &middot; Scoped instructions &amp; knowledge</p>
+        </div>
+      </div>
+
+      <div id="projects-filter-empty" class="settings-card full-width poly-hidden poly-card-mb">
+        <div class="card-body poly-empty-card">
+          <h3>No matching projects</h3>
+          <p class="text-muted poly-mt-6">Try a different search filter or clear the search box.</p>
+        </div>
+      </div>
+
+      <div class="settings-grid" id="projects-grid">
+        {% for proj in projects %}
+        <div class="settings-card project-card-item">
+          <div class="card-header">
+            <div>
+              <h2>{{ proj.name }}</h2>
+              <span class="text-muted poly-text-12">{{ proj.chat_count or 0 }} chats &bull; {{ proj.doc_count or 0 }}
+                docs</span>
+            </div>
+            <div class="poly-row-gap-6">
+              <a href="{{ url_for('chat_view', new=1, project=proj.id) }}" class="btn btn-primary btn-sm">Open chat</a>
+              <button type="button" class="btn btn-secondary btn-sm btn-edit-project" data-id="{{ proj.id }}"
+                data-name="{{ proj.name|e }}" data-desc="{{ (proj.description or '')|e }}"
+                data-sp="{{ (proj.system_prompt or '')|e }}">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm btn-delete-project" data-id="{{ proj.id }}"
+                data-name="{{ proj.name|e }}" aria-label="Delete project {{ proj.name|e }}">✕</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="text-muted poly-mb-10">{{ proj.description or 'No description added.' }}</p>
+            {% if proj.system_prompt %}
+            <div class="poly-callout-box">
+              <strong class="poly-callout-title">SHARED PROJECT INSTRUCTIONS</strong>
+              {{ proj.system_prompt[:240] }}{% if proj.system_prompt|length > 240 %}...{% endif %}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% else %}
+        <div class="settings-card full-width">
+          <div class="card-body poly-empty-card">
+            <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="48" height="48"
+              class="poly-empty-fox">
+            <h3 class="poly-mb-8">No projects yet</h3>
+            <p class="text-muted poly-mb-16">Create a project to share instructions and documents across chats and
+              failover profiles.</p>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-empty-create-project">+ Create your first
+              project</button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Create / Edit Project Modal -->
+<div class="modal-overlay poly-hidden" id="project-modal" role="dialog" aria-modal="true"
+  aria-labelledby="proj-modal-title">
+  <div class="modal-box poly-modal-md">
+    <div class="modal-header">
+      <h3 id="proj-modal-title">Create Project</h3>
+      <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="project-modal"
+        aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="proj-id-input">
+      <div class="form-group">
+        <label class="form-label" for="proj-name-input">Project Name</label>
+        <input type="text" id="proj-name-input" class="form-input" placeholder="e.g. Chemistry Lab Chatbot">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="proj-desc-input">Description</label>
+        <input type="text" id="proj-desc-input" class="form-input" placeholder="Short goal or tech stack summary">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="proj-sp-input">Project System Instructions (Automatically applied to every chat
+          in this project)</label>
+        <textarea id="proj-sp-input" class="form-input" rows="5"
+          placeholder="e.g. You are helping build a Flask + SQLite lab safety assistant..."></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-poly-click="hideEl"
+        data-target="project-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btn-save-project">Save Project</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+  function filterProjects(q) {
+    const query = (q || '').trim().toLowerCase();
+    let shown = 0;
+    const cards = document.querySelectorAll('.project-card-item');
+    cards.forEach(el => {
+      const ok = !query || el.textContent.toLowerCase().includes(query);
+      el.classList.toggle('poly-hidden', !ok);
+      if (ok) shown += 1;
+    });
+    const emptyEl = document.getElementById('projects-filter-empty');
+    if (emptyEl) emptyEl.classList.toggle('poly-hidden', !(cards.length > 0 && shown === 0));
+    if (window.PolyUI && window.PolyUI.announceFilter) window.PolyUI.announceFilter(shown, cards.length, 'projects');
+  }
+  function openProjectModal() {
+    document.getElementById('proj-modal-title').textContent = 'Create Project';
+    document.getElementById('proj-id-input').value = '';
+    document.getElementById('proj-name-input').value = '';
+    document.getElementById('proj-desc-input').value = '';
+    document.getElementById('proj-sp-input').value = '';
+    window.PolyUI.openModal('project-modal');
+    document.getElementById('proj-name-input').focus();
+  }
+  function editProjectModal(btn) {
+    document.getElementById('proj-modal-title').textContent = 'Edit Project';
+    document.getElementById('proj-id-input').value = btn.dataset.id;
+    document.getElementById('proj-name-input').value = btn.dataset.name;
+    document.getElementById('proj-desc-input').value = btn.dataset.desc;
+    document.getElementById('proj-sp-input').value = btn.dataset.sp;
+    window.PolyUI.openModal('project-modal');
+    document.getElementById('proj-name-input').focus();
+  }
+  async function saveProjectModal() {
+    const id = document.getElementById('proj-id-input').value.trim();
+    const name = document.getElementById('proj-name-input').value.trim();
+    const description = document.getElementById('proj-desc-input').value.trim();
+    const system_prompt = document.getElementById('proj-sp-input').value.trim();
+    if (!name) { window.PolyUI.toast('Project name is required.', 'warning'); return; }
+    const btn = document.getElementById('btn-save-project');
+    if (btn) btn.disabled = true;
+    try {
+      const url = id ? `/api/projects/${id}` : '/api/projects';
+      const method = id ? 'PATCH' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description, system_prompt }),
+      });
+      if (res.ok) window.location.reload();
+      else {
+        const err = await res.json().catch(() => ({}));
+        window.PolyUI.toast(err.error || 'Failed to save project.', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error saving project: ' + err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  async function deleteProjectItem(id, name) {
+    const ok = await window.PolyUI.confirm({
+      title: 'Delete project?',
+      message: `Delete "${name || 'this project'}"? Existing conversations remain intact, but shared project instructions are removed.`,
+      confirmText: 'Delete Project',
+      dangerous: true,
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/projects/${id}`, { method: 'DELETE' });
+    if (res.ok) window.location.reload();
+    else window.PolyUI.toast('Failed to delete project.', 'error');
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const cBtn = document.getElementById('btn-create-project');
+    if (cBtn) cBtn.addEventListener('click', openProjectModal);
+    const ecBtn = document.getElementById('btn-empty-create-project');
+    if (ecBtn) ecBtn.addEventListener('click', openProjectModal);
+    const sBtn = document.getElementById('btn-save-project');
+    if (sBtn) sBtn.addEventListener('click', saveProjectModal);
+    const qs = document.getElementById('global-quick-search');
+    if (qs) qs.addEventListener('input', () => filterProjects(qs.value));
+    document.querySelectorAll('.btn-edit-project').forEach(b => b.addEventListener('click', () => editProjectModal(b)));
+    document.querySelectorAll('.btn-delete-project').forEach(b => b.addEventListener('click', () => deleteProjectItem(b.dataset.id, b.dataset.name)));
+  });
+</script>
+{% endblock %}

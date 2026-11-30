@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+
+{% block title %}Prompt Library &amp; System Prompts — Poly{% endblock %}
+
+{% block content %}
+<div class="workspace-shell">
+  <button type="button" class="mobile-sidebar-toggle" id="sidebar-toggle" data-poly-click="toggleSidebar" aria-label="Toggle Sidebar" aria-controls="sidebar" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+  {% set active_nav = 'prompts' %}
+  {% include "_poly_sidebar.html" %}
+
+  <main id="main-content" tabindex="-1" class="workspace-main">
+    <header class="poly-topbar">
+      <div class="poly-topbar-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+        <input type="text" id="global-quick-search" placeholder="Filter prompt templates..." aria-label="Filter prompt templates">
+      </div>
+      <div class="poly-topbar-actions">
+        <button type="button" class="btn-icon-ghost btn-theme-switch" data-poly-click="toggleTheme" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-new-prompt">+ New prompt</button>
+      </div>
+    </header>
+
+    <div class="workspace-scroll">
+      <div class="poly-page-header poly-page-header-compact">
+        <div>
+          <h1 class="poly-page-title">Prompt library &amp; personas</h1>
+          <p class="poly-page-subtitle">{{ prompts|length }} template{{ '' if prompts|length == 1 else 's' }} &middot; 1-click launch into chat</p>
+        </div>
+      </div>
+
+      <div id="prompts-filter-empty" class="settings-card full-width poly-hidden poly-card-mb">
+        <div class="card-body poly-empty-card">
+          <h3>No matching prompt templates</h3>
+          <p class="text-muted poly-mt-6">Try another keyword or clear the search filter.</p>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        {% for p in prompts %}
+        <div class="settings-card prompt-card-item">
+          <div class="card-header">
+            <div>
+              <h2>{{ p.name }}</h2>
+              <span class="badge badge-model">{{ p.category }}</span>
+              {% if p.is_system_preset %}
+              <span class="badge badge-success">Preset</span>
+              {% endif %}
+            </div>
+            <div class="poly-row-gap-6">
+              <button type="button" class="btn btn-primary btn-sm btn-use-prompt" data-content="{{ p.content|e }}">Use in Chat</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-edit-prompt"
+                      data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-cat="{{ p.category|e }}" data-desc="{{ (p.description or '')|e }}" data-content="{{ p.content|e }}">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm btn-delete-prompt" data-id="{{ p.id }}" data-name="{{ p.name|e }}" aria-label="Delete prompt {{ p.name|e }}">✕</button>
+            </div>
+          </div>
+          <div class="card-body">
+            {% if p.description %}
+            <p class="text-muted poly-mb-8 poly-text-12-5">{{ p.description }}</p>
+            {% endif %}
+            <pre class="poly-prompt-pre">{{ p.content }}</pre>
+          </div>
+        </div>
+        {% else %}
+        <div class="settings-card full-width">
+          <div class="card-body poly-empty-card">
+            <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="48" height="48" class="poly-empty-fox">
+            <h3 class="poly-mb-8">No prompt templates yet</h3>
+            <p class="text-muted poly-mb-16">Save your best system instructions and launch them directly in a new Poly chat.</p>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-empty-new-prompt">+ Create first prompt</button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Create / Edit Prompt Modal -->
+<div class="modal-overlay poly-hidden" id="prompt-modal" role="dialog" aria-modal="true" aria-labelledby="tpl-modal-title">
+  <div class="modal-box poly-modal-lg">
+    <div class="modal-header">
+      <h3 id="tpl-modal-title">New Prompt Template</h3>
+      <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="prompt-modal" aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="tpl-id-input">
+      <div class="form-group">
+        <label class="form-label" for="tpl-name-input">Name</label>
+        <input type="text" id="tpl-name-input" class="form-input" placeholder="e.g. Security Code Reviewer">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="tpl-cat-input">Category</label>
+        <select id="tpl-cat-input" class="form-select">
+          <option value="coding">coding</option>
+          <option value="general">general</option>
+          <option value="browsing">browsing</option>
+          <option value="vision_docs">vision_docs</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="tpl-desc-input">Short Description</label>
+        <input type="text" id="tpl-desc-input" class="form-input" placeholder="What this prompt is best for">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="tpl-content-input">Prompt / System Instruction Body</label>
+        <textarea id="tpl-content-input" class="form-input" rows="6" placeholder="Write clear instructions..."></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-poly-click="hideEl" data-target="prompt-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btn-save-prompt">Save Prompt</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+  function filterPrompts(q) {
+    const query = (q || '').trim().toLowerCase();
+    let shown = 0;
+    const cards = document.querySelectorAll('.prompt-card-item');
+    cards.forEach(el => {
+      const ok = !query || el.textContent.toLowerCase().includes(query);
+      el.classList.toggle('poly-hidden', !ok);
+      if (ok) shown += 1;
+    });
+    const emptyEl = document.getElementById('prompts-filter-empty');
+    if (emptyEl) emptyEl.classList.toggle('poly-hidden', !(cards.length > 0 && shown === 0));
+    if (window.PolyUI && window.PolyUI.announceFilter) window.PolyUI.announceFilter(shown, cards.length, 'prompt templates');
+  }
+  function usePromptInChat(text) {
+    localStorage.setItem('poly_pending_prompt', text);
+    window.location.href = '/chat?new=1';
+  }
+  function openPromptModal() {
+    document.getElementById('tpl-modal-title').textContent = 'New Prompt Template';
+    document.getElementById('tpl-id-input').value = '';
+    document.getElementById('tpl-name-input').value = '';
+    document.getElementById('tpl-cat-input').value = 'coding';
+    document.getElementById('tpl-desc-input').value = '';
+    document.getElementById('tpl-content-input').value = '';
+    window.PolyUI.openModal('prompt-modal');
+    document.getElementById('tpl-name-input').focus();
+  }
+  function editPromptModal(btn) {
+    document.getElementById('tpl-modal-title').textContent = 'Edit Prompt Template';
+    document.getElementById('tpl-id-input').value = btn.dataset.id;
+    document.getElementById('tpl-name-input').value = btn.dataset.name;
+    document.getElementById('tpl-cat-input').value = btn.dataset.cat;
+    document.getElementById('tpl-desc-input').value = btn.dataset.desc;
+    document.getElementById('tpl-content-input').value = btn.dataset.content;
+    window.PolyUI.openModal('prompt-modal');
+    document.getElementById('tpl-name-input').focus();
+  }
+  async function savePromptModal() {
+    const id = document.getElementById('tpl-id-input').value.trim();
+    const payload = {
+      name: document.getElementById('tpl-name-input').value.trim(),
+      category: document.getElementById('tpl-cat-input').value,
+      description: document.getElementById('tpl-desc-input').value.trim(),
+      content: document.getElementById('tpl-content-input').value.trim(),
+    };
+    if (!payload.name || !payload.content) { window.PolyUI.toast('Name and prompt content are required.', 'warning'); return; }
+    const btn = document.getElementById('btn-save-prompt');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(id ? `/api/prompts/${id}` : '/api/prompts', {
+        method: id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) window.location.reload();
+      else {
+        const err = await res.json().catch(() => ({}));
+        window.PolyUI.toast(err.error || 'Failed to save prompt.', 'error');
+      }
+    } catch (err) {
+      window.PolyUI.toast('Error saving prompt: ' + err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  async function deletePromptItem(id, name) {
+    const ok = await window.PolyUI.confirm({
+      title: 'Delete prompt template?',
+      message: `Remove "${name || 'this template'}" from your Prompt Library?`,
+      confirmText: 'Delete Template',
+      dangerous: true,
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/prompts/${id}`, { method: 'DELETE' });
+    if (res.ok) window.location.reload();
+    else window.PolyUI.toast('Failed to delete template.', 'error');
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const newBtn = document.getElementById('btn-new-prompt');
+    if (newBtn) newBtn.addEventListener('click', openPromptModal);
+    const emptyNewBtn = document.getElementById('btn-empty-new-prompt');
+    if (emptyNewBtn) emptyNewBtn.addEventListener('click', openPromptModal);
+    const saveBtn = document.getElementById('btn-save-prompt');
+    if (saveBtn) saveBtn.addEventListener('click', savePromptModal);
+    const qs = document.getElementById('global-quick-search');
+    if (qs) qs.addEventListener('input', () => filterPrompts(qs.value));
+    document.querySelectorAll('.btn-use-prompt').forEach(b => b.addEventListener('click', () => usePromptInChat(b.dataset.content)));
+    document.querySelectorAll('.btn-edit-prompt').forEach(b => b.addEventListener('click', () => editPromptModal(b)));
+    document.querySelectorAll('.btn-delete-prompt').forEach(b => b.addEventListener('click', () => deletePromptItem(b.dataset.id, b.dataset.name)));
+  });
+</script>
+{% endblock %}

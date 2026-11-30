@@ -1,0 +1,207 @@
+{# Poly AI Workspace Claude-Inspired Minimalist Left Sidebar #}
+<aside class="poly-sidebar chat-sidebar" id="sidebar">
+  <!-- Minimal Top Header: Rail Toggle + Poly Wordmark -->
+  <div class="sidebar-header">
+    <div class="sidebar-brand-group">
+      <button type="button" class="btn-icon-ghost btn-sidebar-collapse" id="btn-collapse-sidebar"
+        data-poly-click="toggleSidebarCollapse" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar (Ctrl+B)"
+        aria-pressed="false">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+          <line x1="9" y1="3" x2="9" y2="21"></line>
+        </svg>
+      </button>
+      <a href="{{ url_for('chat_view') }}" class="poly-brand-lockup" {% if active_nav == 'chat' and request.args.get('compare') != '1' %}aria-current="page"{% endif %} title="Poly AI Workspace">
+        <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" class="poly-fox-logo" width="22"
+          height="22">
+        <div class="poly-brand-text">
+          <span class="poly-brand-name">Poly</span>
+        </div>
+      </a>
+    </div>
+  </div>
+
+  <!-- Primary Elevated Neutral "+ New chat" Pill -->
+  <div class="sidebar-actions">
+    {% if active_nav == 'chat' %}
+    <button class="btn-poly-new-chat" id="btn-new-chat" type="button" title="New chat (Ctrl+N)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+        stroke-linecap="round" aria-hidden="true">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+      <span class="sidebar-item-label">New chat</span>
+    </button>
+    {% else %}
+    <a href="{{ url_for('chat_view', new=1) }}" id="btn-new-chat" class="btn-poly-new-chat" title="New chat (Ctrl+N)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+        stroke-linecap="round" aria-hidden="true">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+      <span class="sidebar-item-label">New chat</span>
+    </a>
+    {% endif %}
+  </div>
+
+  <!-- Compact Core Workspace Navigation -->
+  <div class="sidebar-nav-section">
+    <nav class="sidebar-nav-list" aria-label="Workspace navigation">
+      <button type="button" class="sidebar-nav-item" id="btn-sidebar-search" data-poly-click="openSpotlight"
+        data-spotlight-tab="all" title="Search workspace (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7.5"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <span class="sidebar-item-label">Search</span>
+      </button>
+      <a href="{{ url_for('projects_view') }}" data-poly-click="openSpotlight" data-spotlight-tab="projects"
+        class="sidebar-nav-item {% if active_nav == 'projects' %}active{% endif %}" {% if active_nav=='projects'
+        %}aria-current="page" {% endif %} title="Projects">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span class="sidebar-item-label">Projects</span>
+        {% if user_projects %}
+        <span class="sidebar-count-pill">{{ user_projects|length }}</span>
+        {% endif %}
+      </a>
+      <a href="{{ url_for('prompts_view') }}" data-poly-click="openSpotlight" data-spotlight-tab="prompts"
+        class="sidebar-nav-item {% if active_nav == 'prompts' %}active{% endif %}"
+        {% if active_nav=='prompts' %}aria-current="page" {% endif %} title="Prompts">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="12" height="12" rx="2"></rect>
+          <path d="M8 20h10a2 2 0 0 0 2-2V8"></path>
+        </svg>
+        <span class="sidebar-item-label">Prompts</span>
+      </a>
+      <a href="{{ url_for('knowledge_view') }}" data-poly-click="openSpotlight" data-spotlight-tab="knowledge"
+        class="sidebar-nav-item {% if active_nav == 'knowledge' %}active{% endif %}" {% if active_nav=='knowledge'
+        %}aria-current="page" {% endif %} title="Knowledge">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+        </svg>
+        <span class="sidebar-item-label">Knowledge</span>
+      </a>
+      <a href="{{ url_for('chat_view', new=1, compare=1) }}"
+        class="sidebar-nav-item {% if active_nav == 'chat' and request.args.get('compare') == '1' %}active{% endif %}"
+        {% if active_nav == 'chat' and request.args.get('compare') == '1' %}aria-current="page"{% endif %}
+        title="Compare two models side-by-side">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+        <span class="sidebar-item-label">Compare</span>
+      </a>
+    </nav>
+  </div>
+
+  <!-- Scrollable Chat History (Consistent Across All Workspace Pages) -->
+  <div class="sidebar-recents-header">
+    <span class="sidebar-recents-title">Chats &amp; recents</span>
+    <button type="button" class="btn-icon-ghost btn-recents-filter" id="btn-toggle-conv-filter"
+      data-poly-click="toggleConvFilter" title="Filter chats" aria-label="Filter recent chats" aria-expanded="false"
+      aria-controls="conv-search-wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="6" y1="12" x2="18" y2="12"></line>
+        <line x1="10" y1="18" x2="14" y2="18"></line>
+      </svg>
+    </button>
+  </div>
+  <div class="sidebar-search poly-hidden" id="conv-search-wrap">
+    <svg class="search-input-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7.5"></circle>
+      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+    </svg>
+    <input type="text" id="conv-search" placeholder="Filter recent chats..." autocomplete="off"
+      aria-label="Filter recent conversations">
+  </div>
+  <div class="conversation-list" id="conversation-list">
+    {% for conv in conversations %}
+    <div class="conv-item {% if active_conv and active_conv.id == conv.id %}active{% endif %}" data-id="{{ conv.id }}">
+      <a href="{{ url_for('chat_view', c=conv.id) }}" class="conv-link">
+        <span class="conv-dot" aria-hidden="true"></span>
+        <span class="conv-title">{{ conv.title }}</span>
+      </a>
+      <div class="conv-actions">
+        <button type="button" class="btn-conv-action btn-rename" title="Rename"
+          aria-label="Rename conversation {{ conv.title|e }}" data-id="{{ conv.id }}"
+          data-title="{{ conv.title|e }}">✎</button>
+        <button type="button" class="btn-conv-action btn-delete" title="Delete"
+          aria-label="Delete conversation {{ conv.title|e }}" data-id="{{ conv.id }}">✕</button>
+      </div>
+    </div>
+    {% else %}
+    <div class="conv-empty text-muted">No conversations yet. Start one!</div>
+    {% endfor %}
+  </div>
+
+  <!-- Bottom Footer: Popover Account Menu + Direct Settings Link -->
+  <div class="sidebar-footer">
+    <div id="sidebar-user-popover" class="sidebar-user-popover poly-hidden" role="menu"
+      aria-label="Workspace & account menu">
+      {% if window_5h %}
+      <a href="{{ url_for('settings_view') }}#usage-section" data-poly-click="openSettingsModal"
+        data-settings-section="usage-section" class="sidebar-popover-quota" role="menuitem">
+        <div class="budget-meta">
+          <span>5h pool</span>
+          <span>{{ "{:,}".format(window_5h.total_tokens or 0) }} tok &bull; {% if window_5h.refresh_secs %}↻ {{
+            window_5h.refresh_text }}{% else %}Ready{% endif %}</span>
+        </div>
+        <div class="progress-bar-bg" role="meter" aria-label="5-hour rolling window progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ window_5h.elapsed_pct or 0 }}" aria-valuetext="{{ '{:,}'.format(window_5h.total_tokens or 0) }} tokens in 5-hour window, refreshes {{ window_5h.refresh_text or 'Ready' }}">
+          <div class="progress-bar-fill fill-orange" data-pct="{{ window_5h.elapsed_pct or 0 }}"></div>
+        </div>
+      </a>
+      {% endif %}
+      <a href="{{ url_for('settings_view') }}#usage-section" data-poly-click="openSettingsModal"
+        data-settings-section="usage-section" class="sidebar-popover-item" role="menuitem">Usage &amp;
+        stats</a>
+      <a href="{{ url_for('settings_view') }}" data-poly-click="openSettingsModal"
+        data-settings-section="providers-section" class="sidebar-popover-item" role="menuitem">Settings &amp; accounts ({{
+        active_account_count }})</a>
+      <button type="button" class="sidebar-popover-item" data-poly-click="toggleTheme" role="menuitem">Switch Light /
+        Dark theme</button>
+      <a href="{{ url_for('auth.logout') }}" class="sidebar-popover-item sidebar-popover-danger" role="menuitem">Sign
+        out</a>
+    </div>
+
+    <div class="sidebar-user-row">
+      <button type="button" class="sidebar-user-trigger" id="btn-sidebar-user-menu" data-poly-click="toggleUserMenu"
+        aria-expanded="false" aria-controls="sidebar-user-popover" title="Account, 5h usage &amp; sign out">
+        {% if current_user.picture %}
+        <img src="{{ current_user.picture }}" class="user-avatar" alt="Avatar">
+        {% else %}
+        <div class="user-avatar-placeholder">{{ current_user.name[:1]|upper }}</div>
+        {% endif %}
+        <div class="user-text">
+          <span class="user-name">{{ current_user.name }}</span>
+          <span class="user-meta-line">{{ active_account_count }} active{% if window_5h and window_5h.refresh_secs %}
+            &middot; {{ window_5h.refresh_text }}{% endif %} ⌄</span>
+        </div>
+      </button>
+      <a href="{{ url_for('settings_view') }}" id="nav-settings-link" data-poly-click="openSettingsModal"
+        data-settings-section="providers-section"
+        class="btn-icon-ghost sidebar-settings-btn {% if active_nav in ['settings', 'dashboard'] %}active{% endif %}" {%
+        if active_nav in ['settings', 'dashboard' ] %}aria-current="page" {% endif %} title="Settings &amp; AI Pool"
+        aria-label="Settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
+          </path>
+        </svg>
+      </a>
+    </div>
+  </div>
+</aside>

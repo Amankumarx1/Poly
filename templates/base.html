@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark light">
+  <meta name="csrf-token" content="{{ csrf_token|default('', true) }}">
+  <title>{% block title %}Poly — Personal AI Workspace{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/poly-fox.png') }}">
+  <script
+    nonce="{{ csp_nonce }}">try { var t = localStorage.getItem('claude_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); if (localStorage.getItem('poly_sidebar_collapsed') === '1' && window.innerWidth > 860) document.documentElement.classList.add('poly-sidebar-collapsed'); } catch (_) { }</script>
+
+  <!-- Poly Workspace Design System Stylesheet -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=poly17">
+
+  <!-- Highlight.js for Syntax Highlighting (Local Vendor Bundle) -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/github-dark.min.css') }}" id="hljs-theme"
+    integrity="{{ vendor_sri['vendor/github-dark.min.css'] }}" crossorigin="anonymous">
+
+  {% block head_extra %}{% endblock %}
+</head>
+
+<body>
+  <a href="#main-content" class="poly-skip-link">Skip to main content</a>
+  <div id="poly-sr-announce" class="poly-sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="poly-offline-banner" class="poly-offline-banner poly-hidden" role="status" aria-live="polite">
+    <span>⚡ Connection lost — waiting for network or local Poly server...</span>
+  </div>
+  <div id="poly-scrim" class="poly-scrim" aria-hidden="true"></div>
+
+  <!-- Flash Messages -->
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flash-container">
+    {% for category, message in messages %}
+    <div class="flash-toast flash-{{ category }}">
+      <span>{{ message }}</span>
+      <button type="button" class="flash-close" data-poly-click="dismissParent"
+        aria-label="Dismiss notification">&times;</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endwith %}
+
+  <!-- Main App Content -->
+  <div class="app-layout">
+    {% block content %}{% endblock %}
+  </div>
+
+  <!-- Local Offline Vendor Scripts: Marked.js, Highlight.js, DOMPurify -->
+  <script src="{{ url_for('static', filename='vendor/marked.min.js') }}"
+    integrity="{{ vendor_sri['vendor/marked.min.js'] }}" crossorigin="anonymous"></script>
+  <script src="{{ url_for('static', filename='vendor/highlight.min.js') }}"
+    integrity="{{ vendor_sri['vendor/highlight.min.js'] }}" crossorigin="anonymous"></script>
+  <script src="{{ url_for('static', filename='vendor/purify.min.js') }}"
+    integrity="{{ vendor_sri['vendor/purify.min.js'] }}" crossorigin="anonymous"></script>
+
+  <!-- Theme Toggle Persistence & Global CSRF Fetch Header -->
+  <script nonce="{{ csp_nonce }}">
+    (function () {
+      const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      const origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        init = init ? Object.assign({}, init) : {};
+        const method = (init.method || 'GET').toUpperCase();
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfMeta && csrfMeta.content) {
+          const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          const isSameOrigin = !url || url.startsWith('/') || url.startsWith(window.location.origin);
+          if (isSameOrigin) {
+            const headers = new Headers(init.headers || {});
+            if (!headers.has('X-CSRF-Token')) {
+              headers.set('X-CSRF-Token', csrfMeta.content);
+            }
+            init.headers = headers;
+          }
+        }
+        return origFetch.call(this, input, init);
+      };
+
+      const savedTheme = localStorage.getItem('claude_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', savedTheme);
+      updateHljsTheme(savedTheme);
+
+      function applyThemeToDoc(doc, next) {
+        if (!doc || !doc.documentElement) return;
+        const r = doc.documentElement;
+        r.classList.add('poly-theme-animating');
+        r.setAttribute('data-theme', next);
+        setTimeout(() => r.classList.remove('poly-theme-animating'), 280);
+      }
+
+      window.toggleTheme = function () {
+        const root = document.documentElement;
+        const current = root.getAttribute('data-theme');
+        const next = current === 'dark' ? 'light' : 'dark';
+        applyThemeToDoc(document, next);
+        localStorage.setItem('claude_theme', next);
+        updateHljsTheme(next);
+        try {
+          if (window.parent && window.parent !== window && window.parent.location.origin === window.location.origin) {
+            applyThemeToDoc(window.parent.document, next);
+          }
+          const sf = document.getElementById('poly-settings-frame');
+          if (sf && sf.contentWindow && sf.contentWindow.document) {
+            applyThemeToDoc(sf.contentWindow.document, next);
+          }
+        } catch (_) {}
+        document.dispatchEvent(new CustomEvent('poly-theme-change', { detail: { theme: next } }));
+      };
+
+      function updateHljsTheme(theme) {
+        const hljsLink = document.getElementById('hljs-theme');
+        if (hljsLink) {
+          if (theme === 'light') {
+            hljsLink.integrity = "{{ vendor_sri['vendor/github.min.css'] }}";
+            hljsLink.href = "{{ url_for('static', filename='vendor/github.min.css') }}";
+          } else {
+            hljsLink.integrity = "{{ vendor_sri['vendor/github-dark.min.css'] }}";
+            hljsLink.href = "{{ url_for('static', filename='vendor/github-dark.min.css') }}";
+          }
+        }
+      }
+
+      function setVisible(el, show, displayVal) {
+        if (!el) return;
+        if (show) {
+          el.classList.remove('poly-hidden');
+          el.style.display = displayVal || '';
+        } else {
+          el.classList.add('poly-hidden');
+          el.style.display = 'none';
+        }
+      }
+
+      const modalReturnFocus = new WeakMap();
+      function getFocusableIn(container) {
+        return Array.from(container.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+          .filter(el => el.offsetParent !== null || getComputedStyle(el).position === 'fixed');
+      }
+
+      function toast(message, type = 'info', duration = 3800) {
+        const stack = document.getElementById('poly-toast-container');
+        if (!stack) return;
+        while (stack.children.length >= 4) {
+          stack.firstElementChild.remove();
+        }
+        const t = document.createElement('div');
+        t.className = `poly-toast poly-toast-${type}`;
+        t.setAttribute('role', type === 'error' ? 'alert' : 'status');
+        const span = document.createElement('span');
+        span.textContent = String(message || '');
+        const cls = document.createElement('button');
+        cls.type = 'button';
+        cls.className = 'poly-toast-close';
+        cls.setAttribute('aria-label', 'Dismiss notification');
+        cls.textContent = '×';
+        const dismiss = () => t.remove();
+        cls.addEventListener('click', dismiss);
+        t.append(span, cls);
+        stack.appendChild(t);
+        const ttl = type === 'error' ? 0 : duration;
+        if (ttl > 0) {
+          let rem = ttl;
+          let started = Date.now();
+          let timer = setTimeout(dismiss, rem);
+          const pause = () => {
+            if (timer) { clearTimeout(timer); timer = null; rem = Math.max(0, rem - (Date.now() - started)); }
+          };
+          const resume = () => {
+            if (!timer && rem > 0) { started = Date.now(); timer = setTimeout(dismiss, rem); }
+          };
+          t.addEventListener('mouseenter', pause);
+          t.addEventListener('focusin', pause);
+          t.addEventListener('mouseleave', resume);
+          t.addEventListener('focusout', resume);
+        }
+      }
+
+      function syncAppInert() {
+        const anyModalOpen = Array.from(document.querySelectorAll('.modal-overlay:not(.poly-hidden)')).some(m => m.style.display !== 'none');
+        const shell = document.querySelector('.app-layout');
+        if (shell) shell.inert = anyModalOpen;
+        document.body.style.overflow = anyModalOpen ? 'hidden' : '';
+      }
+
+      function openModal(elOrId) {
+        const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+        if (!el) return;
+        if (document.activeElement instanceof HTMLElement) {
+          modalReturnFocus.set(el, document.activeElement);
+        }
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        el.classList.remove('poly-hidden');
+        el.style.display = 'flex';
+        syncAppInert();
+        const f = getFocusableIn(el);
+        if (f.length) setTimeout(() => f[0].focus(), 10);
+      }
+
+      function closeModal(elOrId) {
+        const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+        if (!el) return;
+        el.classList.add('poly-hidden');
+        el.style.display = 'none';
+        syncAppInert();
+        const prev = modalReturnFocus.get(el);
+        if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+          prev.focus();
+        }
+      }
+
+      function confirmDialog({ title = 'Confirm action', message = '', confirmText = 'Confirm', cancelText = 'Cancel', dangerous = false } = {}) {
+        return new Promise((resolve) => {
+          const modal = document.getElementById('poly-confirm-modal');
+          if (!modal) { resolve(false); return; }
+          const titleEl = document.getElementById('poly-confirm-title');
+          const msgEl = document.getElementById('poly-confirm-msg');
+          const okBtn = document.getElementById('poly-confirm-ok');
+          const cancelBtn = document.getElementById('poly-confirm-cancel');
+          titleEl.textContent = title;
+          msgEl.textContent = message;
+          okBtn.textContent = confirmText;
+          cancelBtn.textContent = cancelText;
+          okBtn.className = dangerous ? 'btn btn-danger' : 'btn btn-primary';
+
+          const cleanup = (result) => {
+            okBtn.removeEventListener('click', onOk);
+            cancelBtn.removeEventListener('click', onCancel);
+            modal.removeEventListener('poly-modal-dismiss', onCancel);
+            closeModal(modal);
+            resolve(result);
+          };
+          const onOk = () => cleanup(true);
+          const onCancel = () => cleanup(false);
+          okBtn.addEventListener('click', onOk);
+          cancelBtn.addEventListener('click', onCancel);
+          modal.addEventListener('poly-modal-dismiss', onCancel);
+          openModal(modal);
+        });
+      }
+
+      function promptInput({ title = 'Enter value', message = '', placeholder = '', defaultValue = '', confirmText = 'Create' } = {}) {
+        return new Promise((resolve) => {
+          const modal = document.getElementById('poly-prompt-modal');
+          if (!modal) { resolve(null); return; }
+          const titleEl = document.getElementById('poly-prompt-title');
+          const msgEl = document.getElementById('poly-prompt-msg');
+          const inputEl = document.getElementById('poly-prompt-input');
+          const okBtn = document.getElementById('poly-prompt-ok');
+          const cancelBtn = document.getElementById('poly-prompt-cancel');
+          titleEl.textContent = title;
+          msgEl.textContent = message;
+          inputEl.placeholder = placeholder;
+          inputEl.value = defaultValue;
+          okBtn.textContent = confirmText;
+
+          const cleanup = (val) => {
+            okBtn.removeEventListener('click', onOk);
+            cancelBtn.removeEventListener('click', onCancel);
+            inputEl.removeEventListener('keydown', onKey);
+            modal.removeEventListener('poly-modal-dismiss', onCancel);
+            closeModal(modal);
+            resolve(val);
+          };
+          const onOk = () => cleanup(inputEl.value);
+          const onCancel = () => cleanup(null);
+          const onKey = (e) => { if (e.key === 'Enter') { e.preventDefault(); onOk(); } };
+          okBtn.addEventListener('click', onOk);
+          cancelBtn.addEventListener('click', onCancel);
+          inputEl.addEventListener('keydown', onKey);
+          modal.addEventListener('poly-modal-dismiss', onCancel);
+          openModal(modal);
+          setTimeout(() => inputEl.focus(), 15);
+        });
+      }
+
+      function openSidebar() {
+        const sb = document.getElementById('sidebar');
+        const scrim = document.getElementById('poly-scrim');
+        const btn = document.getElementById('sidebar-toggle');
+        const main = document.getElementById('main-content');
+        if (sb) { sb.classList.add('open'); sb.inert = false; }
+        if (scrim) scrim.classList.add('open');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+        if (main && window.innerWidth <= 860) main.inert = true;
+        const firstLink = sb && sb.querySelector('a, button, input');
+        if (firstLink) setTimeout(() => firstLink.focus(), 15);
+      }
+
+      function closeSidebar() {
+        const sb = document.getElementById('sidebar');
+        const scrim = document.getElementById('poly-scrim');
+        const btn = document.getElementById('sidebar-toggle');
+        const main = document.getElementById('main-content');
+        if (sb) {
+          sb.classList.remove('open');
+          sb.inert = window.innerWidth <= 860;
+        }
+        if (scrim) scrim.classList.remove('open');
+        if (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+          if (window.innerWidth <= 860) btn.focus();
+        }
+        if (main) main.inert = false;
+      }
+
+      function syncResponsiveSidebarInert() {
+        const sb = document.getElementById('sidebar');
+        const main = document.getElementById('main-content');
+        if (!sb) return;
+        if (window.innerWidth > 860) {
+          sb.inert = false;
+          if (main) main.inert = false;
+        } else if (!sb.classList.contains('open')) {
+          sb.inert = true;
+        }
+      }
+
+      function toggleSidebar() {
+        const sb = document.getElementById('sidebar');
+        if (sb && sb.classList.contains('open')) closeSidebar();
+        else openSidebar();
+      }
+
+      let sbAnimTimer = null;
+      function toggleSidebarCollapse() {
+        const root = document.documentElement;
+        root.classList.add('poly-sidebar-animating');
+        clearTimeout(sbAnimTimer);
+        sbAnimTimer = setTimeout(() => root.classList.remove('poly-sidebar-animating'), 320);
+        const collapsed = root.classList.toggle('poly-sidebar-collapsed');
+        try { localStorage.setItem('poly_sidebar_collapsed', collapsed ? '1' : '0'); } catch (_) { }
+        const colBtn = document.getElementById('btn-collapse-sidebar');
+        if (colBtn) {
+          colBtn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
+          colBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)');
+          colBtn.title = collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)';
+        }
+      }
+
+      function announceFilter(shown, total, noun = 'items') {
+        const sr = document.getElementById('poly-sr-announce');
+        if (!sr) return;
+        sr.textContent = `${shown} of ${total} ${noun} shown.`;
+      }
+
+      async function copyText(text, btn, okToast = '') {
+        if (!text) return false;
+        let ok = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          }
+        } catch (_) { }
+        if (!ok) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.className = 'poly-sr-only';
+            document.body.appendChild(ta);
+            ta.select();
+            ok = document.execCommand('copy');
+            ta.remove();
+          } catch (_) { }
+        }
+        if (ok) {
+          if (btn) {
+            const orig = btn.textContent;
+            btn.textContent = '✓ Copied';
+            setTimeout(() => { btn.textContent = orig; }, 1600);
+          }
+          if (okToast) toast(okToast, 'success', 2200);
+        } else {
+          toast('Clipboard access blocked — select and copy manually.', 'warning');
+        }
+        return ok;
+      }
+
+      window.PolyUI = { toast, confirm: confirmDialog, promptInput, openModal, closeModal, openSidebar, closeSidebar, toggleSidebar, toggleSidebarCollapse, announceFilter, syncAppInert, getFocusableIn, copyText };
+
+      document.addEventListener('DOMContentLoaded', function () {
+        const colBtn = document.getElementById('btn-collapse-sidebar');
+        if (colBtn) {
+          const isCollapsed = document.documentElement.classList.contains('poly-sidebar-collapsed');
+          colBtn.setAttribute('aria-pressed', isCollapsed ? 'true' : 'false');
+          colBtn.setAttribute('aria-label', isCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)');
+          colBtn.title = isCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)';
+        }
+        document.querySelectorAll('.progress-bar-fill[data-pct]').forEach((el) => {
+          const pct = Math.max(0, Math.min(100, parseFloat(el.dataset.pct || '0') || 0));
+          el.style.width = pct + '%';
+        });
+        document.querySelectorAll('.table-responsive').forEach((el) => {
+          el.setAttribute('tabindex', '0');
+          if (!el.getAttribute('aria-label')) {
+            el.setAttribute('aria-label', 'Scrollable data table');
+          }
+        });
+        document.querySelectorAll('a[href$="/logout"]').forEach((el) => {
+          el.addEventListener('click', () => {
+            try {
+              Object.keys(localStorage).forEach((k) => { if (k.startsWith('poly_draft_')) localStorage.removeItem(k); });
+            } catch (_) { }
+          });
+        });
+        const scrim = document.getElementById('poly-scrim');
+        if (scrim) scrim.addEventListener('click', closeSidebar);
+        const netBanner = document.getElementById('poly-offline-banner');
+        const syncOnline = () => {
+          if (netBanner) netBanner.classList.toggle('poly-hidden', navigator.onLine !== false);
+        };
+        window.addEventListener('online', syncOnline);
+        window.addEventListener('offline', syncOnline);
+        window.addEventListener('resize', syncResponsiveSidebarInert);
+        syncResponsiveSidebarInert();
+        syncOnline();
+
+        const sbSearch = document.getElementById('conv-search');
+        const sbList = document.getElementById('conversation-list');
+        if (sbSearch && sbList && !window.__polyChatHandlesSidebar) {
+          let sbTimer = null;
+          sbSearch.addEventListener('input', () => {
+            clearTimeout(sbTimer);
+            sbTimer = setTimeout(() => {
+              const q = sbSearch.value.trim().toLowerCase();
+              const items = sbList.querySelectorAll('.conv-item');
+              let shown = 0;
+              items.forEach((item) => {
+                const titleEl = item.querySelector('.conv-title');
+                const title = titleEl ? titleEl.textContent.toLowerCase() : '';
+                const match = title.includes(q);
+                item.classList.toggle('poly-hidden', !match);
+                if (match) shown += 1;
+              });
+              let noMatch = sbList.querySelector('.conv-search-empty');
+              if (items.length && shown === 0) {
+                if (!noMatch) {
+                  noMatch = document.createElement('div');
+                  noMatch.className = 'conv-empty conv-search-empty text-muted';
+                  noMatch.textContent = 'No matching chats.';
+                  sbList.appendChild(noMatch);
+                }
+                noMatch.classList.remove('poly-hidden');
+              } else if (noMatch) {
+                noMatch.classList.add('poly-hidden');
+              }
+              announceFilter(shown, items.length, 'chats');
+            }, 180);
+          });
+        }
+      });
+
+      document.addEventListener('click', function (e) {
+        if (!window.__polyChatHandlesSidebar && e.target && e.target.closest) {
+          const convListEl = document.getElementById('conversation-list');
+          const renameBtn = convListEl && convListEl.contains(e.target) ? e.target.closest('.btn-rename') : null;
+          if (renameBtn) {
+            const cid = renameBtn.dataset.id || '';
+            const curTitle = renameBtn.dataset.title || '';
+            if (cid) {
+              promptInput({ title: 'Rename conversation', message: 'Enter a new conversation title:', placeholder: 'Conversation title', defaultValue: curTitle, confirmText: 'Save' })
+                .then(async (nextTitle) => {
+                  const trimmed = (nextTitle || '').trim();
+                  if (!trimmed || trimmed === curTitle) return;
+                  try {
+                    const res = await fetch(`/api/conversations/${encodeURIComponent(cid)}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ title: trimmed }),
+                    });
+                    if (!res.ok) throw new Error('Failed to rename conversation');
+                    const row = renameBtn.closest('.conv-item');
+                    const titleNode = row && row.querySelector('.conv-title');
+                    if (titleNode) titleNode.textContent = trimmed;
+                    renameBtn.dataset.title = trimmed;
+                    toast('Conversation renamed.', 'success', 2200);
+                  } catch (err) {
+                    toast(err.message || 'Rename failed.', 'error');
+                  }
+                });
+            }
+            return;
+          }
+          const delBtn = convListEl && convListEl.contains(e.target) ? e.target.closest('.btn-delete') : null;
+          if (delBtn) {
+            const cid = delBtn.dataset.id || '';
+            if (cid) {
+              confirmDialog({ title: 'Delete conversation?', message: 'This will permanently delete the selected conversation and its messages.', confirmText: 'Delete', dangerous: true })
+                .then(async (ok) => {
+                  if (!ok) return;
+                  try {
+                    const res = await fetch(`/api/conversations/${encodeURIComponent(cid)}`, { method: 'DELETE' });
+                    if (!res.ok) throw new Error('Failed to delete conversation');
+                    const row = delBtn.closest('.conv-item');
+                    if (row) row.remove();
+                    if (convListEl && !convListEl.querySelector('.conv-item')) {
+                      const emptyDiv = document.createElement('div');
+                      emptyDiv.className = 'conv-empty text-muted';
+                      emptyDiv.textContent = 'No conversations yet. Start one!';
+                      convListEl.appendChild(emptyDiv);
+                    }
+                    toast('Conversation deleted.', 'success', 2200);
+                  } catch (err) {
+                    toast(err.message || 'Delete failed.', 'error');
+                  }
+                });
+            }
+            return;
+          }
+        }
+        if (e.target && e.target.classList && e.target.classList.contains('modal-overlay')) {
+          e.target.dispatchEvent(new CustomEvent('poly-modal-dismiss'));
+          closeModal(e.target);
+          return;
+        }
+        const userPop = document.getElementById('sidebar-user-popover');
+        const userBtn = document.getElementById('btn-sidebar-user-menu');
+        if (userPop && !userPop.classList.contains('poly-hidden')) {
+          if (!userPop.contains(e.target) && !(userBtn && userBtn.contains(e.target))) {
+            userPop.classList.add('poly-hidden');
+            if (userBtn) userBtn.setAttribute('aria-expanded', 'false');
+          }
+        }
+        const actionEl = e.target.closest('[data-poly-click]');
+        if (!actionEl) return;
+        const act = actionEl.dataset.polyClick;
+        if (act === 'openSpotlight') {
+          if (actionEl.tagName === 'A' && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)) {
+            return;
+          }
+          e.preventDefault();
+          if (window.innerWidth <= 860) {
+            const sb = document.getElementById('sidebar');
+            if (sb && sb.classList.contains('open')) closeSidebar();
+          }
+          const tab = actionEl.dataset.spotlightTab || 'all';
+          if (window.PolySpotlight && window.PolySpotlight.open) {
+            window.PolySpotlight.open(tab);
+          }
+        } else if (act === 'openSettingsModal') {
+          if (actionEl.tagName === 'A' && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)) {
+            return;
+          }
+          e.preventDefault();
+          const section = actionEl.dataset.settingsSection || 'providers-section';
+          if (userPop && !userPop.classList.contains('poly-hidden')) {
+            userPop.classList.add('poly-hidden');
+            if (userBtn) userBtn.setAttribute('aria-expanded', 'false');
+          }
+          if (window.innerWidth <= 860) {
+            const sb = document.getElementById('sidebar');
+            if (sb && sb.classList.contains('open')) closeSidebar();
+          }
+          if (!document.querySelector('.poly-settings-embed') && typeof window.switchSettingsTab === 'function') {
+            window.switchSettingsTab(section, { scrollTop: true });
+            return;
+          }
+          const sm = document.getElementById('poly-settings-modal');
+          const sf = document.getElementById('poly-settings-frame');
+          const sl = document.getElementById('poly-settings-loading');
+          if (!sm || !sf) {
+            window.location.href = `/settings#${section}`;
+            return;
+          }
+          window.__polyPendingSettingsSection = section;
+          if (!sf.dataset.polyLoadBound) {
+            sf.dataset.polyLoadBound = '1';
+            sf.addEventListener('load', () => {
+              const cur = sf.getAttribute('src') || '';
+              if (!cur || cur === 'about:blank') return;
+              if (sl) sl.classList.add('poly-hidden');
+              try {
+                const pending = window.__polyPendingSettingsSection;
+                if (pending && sf.contentWindow && typeof sf.contentWindow.switchSettingsTab === 'function') {
+                  sf.contentWindow.switchSettingsTab(pending, { scrollTop: true, updateHash: false });
+                }
+              } catch (_) {}
+            });
+          }
+          const targetUrl = `/settings?embed=1#${section}`;
+          const curSrc = sf.getAttribute('src') || '';
+          if (!curSrc || curSrc === 'about:blank') {
+            if (sl) sl.classList.remove('poly-hidden');
+            sf.setAttribute('src', targetUrl);
+          } else {
+            try {
+              if (sf.contentWindow && typeof sf.contentWindow.switchSettingsTab === 'function') {
+                if (sl) sl.classList.add('poly-hidden');
+                sf.contentWindow.switchSettingsTab(section, { scrollTop: true, updateHash: false });
+              } else {
+                if (sl) sl.classList.remove('poly-hidden');
+                sf.setAttribute('src', targetUrl);
+              }
+            } catch (_) {
+              if (sl) sl.classList.remove('poly-hidden');
+              sf.setAttribute('src', targetUrl);
+            }
+          }
+          openModal(sm);
+        } else if (act === 'toggleTheme') {
+          window.toggleTheme();
+        } else if (act === 'toggleSidebar') {
+          toggleSidebar();
+        } else if (act === 'toggleSidebarCollapse') {
+          toggleSidebarCollapse();
+        } else if (act === 'focusSearch') {
+          const wrap = document.getElementById('conv-search-wrap');
+          const convInp = document.getElementById('conv-search');
+          const filterBtn = document.getElementById('btn-toggle-conv-filter');
+          if (wrap && convInp) {
+            wrap.classList.remove('poly-hidden');
+            if (filterBtn) filterBtn.setAttribute('aria-expanded', 'true');
+            setTimeout(() => convInp.focus(), 20);
+          } else {
+            const topSearch = document.getElementById('global-quick-search');
+            if (topSearch) topSearch.focus();
+          }
+        } else if (act === 'toggleUserMenu') {
+          if (userPop) {
+            const willOpen = userPop.classList.contains('poly-hidden');
+            userPop.classList.toggle('poly-hidden', !willOpen);
+            if (userBtn) userBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+          }
+        } else if (act === 'toggleConvFilter') {
+          const wrap = document.getElementById('conv-search-wrap');
+          const inp = document.getElementById('conv-search');
+          if (wrap) {
+            const willShow = wrap.classList.contains('poly-hidden');
+            wrap.classList.toggle('poly-hidden', !willShow);
+            actionEl.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+            if (willShow && inp) {
+              setTimeout(() => inp.focus(), 20);
+            } else if (!willShow && inp && inp.value) {
+              inp.value = '';
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          }
+        } else if (act === 'dismissParent') {
+          if (actionEl.parentElement) actionEl.parentElement.remove();
+        } else if (act === 'showEl') {
+          const tgt = document.getElementById(actionEl.dataset.target || '');
+          if (tgt && tgt.classList.contains('modal-overlay')) openModal(tgt);
+          else setVisible(tgt, true, actionEl.dataset.display || 'flex');
+        } else if (act === 'hideEl') {
+          const tgt = document.getElementById(actionEl.dataset.target || '');
+          if (tgt && tgt.classList.contains('modal-overlay')) {
+            tgt.dispatchEvent(new CustomEvent('poly-modal-dismiss'));
+            closeModal(tgt);
+          } else {
+            setVisible(tgt, false);
+          }
+        } else if (act === 'setTheme') {
+          const t = actionEl.dataset.theme === 'light' ? 'light' : 'dark';
+          applyThemeToDoc(document, t);
+          localStorage.setItem('claude_theme', t);
+          updateHljsTheme(t);
+          try {
+            if (window.parent && window.parent !== window && window.parent.location.origin === window.location.origin) {
+              applyThemeToDoc(window.parent.document, t);
+            }
+            const sf = document.getElementById('poly-settings-frame');
+            if (sf && sf.contentWindow && sf.contentWindow.document) {
+              applyThemeToDoc(sf.contentWindow.document, t);
+            }
+          } catch (_) {}
+          document.dispatchEvent(new CustomEvent('poly-theme-change', { detail: { theme: t } }));
+          toast(`Theme switched to ${t === 'light' ? 'Light Studio' : 'Obsidian Dark'}`, 'info', 2200);
+        } else if (act === 'copyText') {
+          const val = actionEl.dataset.copyText || '';
+          const toastMsg = actionEl.dataset.copyToast || '';
+          copyText(val, actionEl, toastMsg);
+        }
+      });
+
+      // Global Escape, Focus-Trap, Ctrl/Cmd+K Command Palette, Ctrl+N New Chat, '?' Help
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          const userPop = document.getElementById('sidebar-user-popover');
+          const userBtn = document.getElementById('btn-sidebar-user-menu');
+          if (userPop && !userPop.classList.contains('poly-hidden')) {
+            userPop.classList.add('poly-hidden');
+            if (userBtn) userBtn.setAttribute('aria-expanded', 'false');
+            return;
+          }
+          const openModals = Array.from(document.querySelectorAll('.modal-overlay:not(.poly-hidden)')).filter(m => m.style.display !== 'none');
+          if (openModals.length) {
+            e.preventDefault();
+            const top = openModals[openModals.length - 1];
+            top.dispatchEvent(new CustomEvent('poly-modal-dismiss'));
+            closeModal(top);
+            return;
+          }
+          const sb = document.getElementById('sidebar');
+          if (sb && sb.classList.contains('open')) {
+            e.preventDefault();
+            closeSidebar();
+            return;
+          }
+          try {
+            if (window.parent && window.parent !== window && window.parent.location.origin === window.location.origin) {
+              const pm = window.parent.document.getElementById('poly-settings-modal');
+              if (pm && window.parent.PolyUI && !pm.classList.contains('poly-hidden')) {
+                e.preventDefault();
+                window.parent.PolyUI.closeModal(pm);
+                return;
+              }
+            }
+          } catch (_) {}
+        } else if (e.key === 'Tab') {
+          const openModals = Array.from(document.querySelectorAll('.modal-overlay:not(.poly-hidden)')).filter(m => m.style.display !== 'none');
+          if (openModals.length) {
+            const focusables = getFocusableIn(openModals[openModals.length - 1]);
+            if (focusables.length) {
+              const first = focusables[0];
+              const last = focusables[focusables.length - 1];
+              if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+              else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            }
+          }
+        }
+
+        const isMod = e.ctrlKey || e.metaKey;
+        const activeTag = document.activeElement ? document.activeElement.tagName : '';
+        const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+        if (isMod && e.key.toLowerCase() === 'b' && window.innerWidth > 860) {
+          const sb = document.getElementById('sidebar');
+          if (sb) {
+            e.preventDefault();
+            toggleSidebarCollapse();
+          }
+        } else if (isMod && e.key.toLowerCase() === 'n') {
+          const newChatBtn = document.getElementById('btn-new-chat');
+          if (newChatBtn && !isTyping) {
+            e.preventDefault();
+            newChatBtn.click();
+          }
+        }
+      });
+    })();
+  </script>
+
+  <div id="poly-toast-container" class="poly-toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+  {% if current_user %}
+  <div id="poly-spotlight-modal" class="modal-overlay poly-spotlight-overlay poly-hidden" role="dialog"
+    aria-modal="true" aria-label="Workspace quick search and navigation">
+    <div class="poly-spotlight-dialog">
+      <div class="poly-spotlight-header">
+        <div class="poly-spotlight-input-row">
+          <input type="text" id="poly-spotlight-input" class="poly-spotlight-input" placeholder="Search"
+            autocomplete="off" aria-label="Search chats, projects, prompts, and knowledge">
+          <button type="button" class="poly-spotlight-close" id="poly-spotlight-close" data-poly-click="hideEl"
+            data-target="poly-spotlight-modal" aria-label="Close search window">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="poly-spotlight-tabs" role="tablist" aria-label="Filter category">
+          <button type="button" class="poly-spotlight-tab active" role="tab" aria-selected="true"
+            data-tab="all">All</button>
+          <button type="button" class="poly-spotlight-tab" role="tab" aria-selected="false"
+            data-tab="chats">Chats</button>
+          <button type="button" class="poly-spotlight-tab" role="tab" aria-selected="false"
+            data-tab="projects">Projects</button>
+          <button type="button" class="poly-spotlight-tab" role="tab" aria-selected="false"
+            data-tab="prompts">Prompts</button>
+          <button type="button" class="poly-spotlight-tab" role="tab" aria-selected="false"
+            data-tab="knowledge">Knowledge</button>
+        </div>
+      </div>
+
+      <div class="poly-spotlight-body" id="poly-spotlight-results" role="listbox" aria-label="Search results"></div>
+
+      <div class="poly-spotlight-footer">
+        <div class="poly-spotlight-hints">
+          <span class="poly-spotlight-hint">Close <kbd>Esc</kbd></span>
+          <span class="poly-spotlight-hint">Change type <kbd>&larr;</kbd><kbd>&rarr;</kbd></span>
+          <span class="poly-spotlight-hint">Navigate <kbd>&uarr;</kbd><kbd>&darr;</kbd></span>
+          <span class="poly-spotlight-hint">Filter <kbd>/</kbd></span>
+        </div>
+        <div class="poly-spotlight-footer-right">
+          <a href="{{ url_for('chat_view', new=1) }}" id="poly-spotlight-manage-link"
+            class="poly-spotlight-manage-link poly-hidden">Open page</a>
+          <span class="poly-spotlight-hint">Open <kbd>&crarr;</kbd></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if current_user and not embed_mode %}
+  <div id="poly-settings-modal" class="modal-overlay poly-settings-overlay poly-hidden" role="dialog" aria-modal="true"
+    aria-labelledby="poly-settings-modal-title">
+    <div class="poly-settings-dialog">
+      <div class="poly-settings-modal-header">
+        <div class="poly-settings-modal-title-group">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
+            </path>
+          </svg>
+          <h2 id="poly-settings-modal-title">Settings</h2>
+        </div>
+        <div class="poly-settings-modal-actions">
+          <button type="button" class="poly-spotlight-close" data-poly-click="hideEl"
+            data-target="poly-settings-modal" aria-label="Close settings window">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="poly-settings-frame-wrap">
+        <div id="poly-settings-loading" class="poly-settings-loading">
+          <span class="poly-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>Loading settings...</span>
+        </div>
+        <iframe id="poly-settings-frame" class="poly-settings-frame" title="Poly Settings" src="about:blank"></iframe>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div id="poly-confirm-modal" class="modal-overlay poly-hidden" role="dialog" aria-modal="true"
+    aria-labelledby="poly-confirm-title">
+    <div class="modal-box poly-modal-md">
+      <div class="modal-header">
+        <h3 id="poly-confirm-title">Confirm action</h3>
+        <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="poly-confirm-modal"
+          aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="poly-confirm-msg" class="text-muted"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="poly-confirm-cancel" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="poly-confirm-ok" class="btn btn-danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="poly-prompt-modal" class="modal-overlay poly-hidden" role="dialog" aria-modal="true"
+    aria-labelledby="poly-prompt-title">
+    <div class="modal-box poly-modal-md">
+      <div class="modal-header">
+        <h3 id="poly-prompt-title">Enter value</h3>
+        <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="poly-prompt-modal"
+          aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="poly-prompt-msg" class="text-muted poly-mb-10"></p>
+        <input type="text" id="poly-prompt-input" class="form-input">
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="poly-prompt-cancel" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="poly-prompt-ok" class="btn btn-primary">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  {% if current_user %}
+  <script src="{{ url_for('static', filename='js/spotlight.js') }}?v=poly1"></script>
+  {% endif %}
+  {% block scripts %}{% endblock %}
+</body>
+
+</html>

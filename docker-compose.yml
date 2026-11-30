@@ -1,0 +1,48 @@
+services:
+  custom-gateway:
+    build: .
+    container_name: personal-claude-gateway
+    command: ["python", "gateway/server.py"]
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - GATEWAY_PORT=8787
+      - FLASK_ENV=production
+    volumes:
+      - ./claude_chat.db:/app/claude_chat.db
+      - ./logs:/app/logs
+      - ./.env:/app/.env:ro
+      - ./.secret_key:/app/.secret_key
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8787/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  personal-claude:
+    build: .
+    container_name: personal-claude-chat
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - FLASK_ENV=production
+      - WAITRESS_THREADS=8
+      - GATEWAY_URL=http://custom-gateway:8787
+    depends_on:
+      - custom-gateway
+    volumes:
+      - ./claude_chat.db:/app/claude_chat.db
+      - ./logs:/app/logs
+      - ./backups:/app/backups
+      - ./.env:/app/.env:ro
+      - ./.secret_key:/app/.secret_key
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

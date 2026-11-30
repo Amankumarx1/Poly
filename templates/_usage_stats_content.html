@@ -1,0 +1,285 @@
+<!-- 4 Key Metric Cards -->
+<div class="metrics-row">
+  <div class="metric-card">
+    <div class="metric-title">5h rolling window tokens</div>
+    <div class="metric-value">{{ "{:,}".format(stats.window_5h.total_tokens or 0) }}</div>
+    <div class="metric-subtitle">
+      In: {{ "{:,}".format(stats.window_5h.input_tokens or 0) }} &bull; Out: {{ "{:,}".format(stats.window_5h.output_tokens or 0) }} &bull; Next refresh: {{ stats.window_5h.refresh_text or 'Ready' }}
+    </div>
+    <div class="progress-bar-bg poly-mt-10" role="meter" aria-label="5-hour rolling window progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ stats.window_5h.elapsed_pct or 0 }}" aria-valuetext="{{ '{:,}'.format(stats.window_5h.total_tokens or 0) }} tokens used in active 5-hour window, refreshes in {{ stats.window_5h.refresh_text or 'Ready' }}">
+      <div class="progress-bar-fill fill-orange" data-pct="{{ stats.window_5h.elapsed_pct or 0 }}"></div>
+    </div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-title">Total requests</div>
+    <div class="metric-value">{{ "{:,}".format(stats.totals.total_requests or 0) }}</div>
+    <div class="metric-subtitle">Active 5h window: {{ "{:,}".format(stats.window_5h.requests or 0) }} req</div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-title">Tokens processed</div>
+    <div class="metric-value">{{ "{:,}".format((stats.totals.total_input or 0) + (stats.totals.total_output or 0)) }}</div>
+    <div class="metric-subtitle">In: {{ "{:,}".format(stats.totals.total_input or 0) }} &bull; Out: {{ "{:,}".format(stats.totals.total_output or 0) }}</div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-title">Claude quota saved</div>
+    <div class="metric-value poly-accent-value">{{ stats.claude_calls_saved or 0 }}</div>
+    <div class="metric-subtitle">Non-coding calls handled by fast free tiers</div>
+  </div>
+</div>
+
+<!-- Charts Row -->
+<div class="charts-grid">
+  <div class="chart-card">
+    <div class="chart-header">
+      <h3>Daily token activity (30 days)</h3>
+    </div>
+    <div class="chart-body">
+      <canvas id="dailyChart" role="img" aria-label="Daily token activity chart over 30 days"></canvas>
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-header">
+      <h3>5h token usage by connected account</h3>
+    </div>
+    <div class="chart-body">
+      <canvas id="accountPieChart" role="img" aria-label="Doughnut chart of 5-hour window tokens by connected account"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Connected Accounts 5h Model Token Stats -->
+<div class="settings-card full-width poly-card-mb">
+  <div class="card-header">
+    <h2>Connected accounts &amp; 5h model token stats</h2>
+    <div class="poly-row-gap-8">
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-sync-5h-accounts" title="Sync exact 5-hour window timing and active chats from Claude accounts">↻ Sync Live 5h</button>
+      <span class="badge badge-model">Refreshes every 5 hours</span>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Connected accounts 5h token stats table">
+      <table class="pricing-table dashboard-filterable">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Account</th>
+            <th>Status</th>
+            <th>Models (5h Window)</th>
+            <th>5h Tokens (In / Out)</th>
+            <th>Refreshes In</th>
+            <th>5h Cycle</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for acc in stats.accounts %}
+          {% set pid = acc.provider or 'claude' %}
+          {% set p_short = provider_catalog[pid].short_name if pid in provider_catalog else pid|capitalize %}
+          <tr>
+            <td><span class="badge badge-provider provider-{{ pid }}">{{ p_short }}</span></td>
+            <td>
+              <strong>{{ acc.name }}</strong>
+              <div class="text-muted poly-text-11">{{ acc.window_requests or 0 }} req in 5h</div>
+            </td>
+            <td>
+              <span class="badge {% if acc.status == 'blocked' %}badge-danger{% elif acc.status in ['throttled', 'warning', 'exhausted'] %}badge-warning{% else %}badge-success{% endif %}">
+                {{ acc.status|upper }}
+              </span>
+            </td>
+            <td>
+              {% if acc.window_models %}
+              <div class="poly-model-token-list">
+                {% for m in acc.window_models %}
+                <div class="poly-model-token-chip" title="{{ m.model }}: {{ '{:,}'.format(m.input_tokens or 0) }} in, {{ '{:,}'.format(m.output_tokens or 0) }} out, {{ m.requests }} req">
+                  <code>{{ m.model }}</code>
+                  <strong>{{ "{:,}".format(m.total_tokens or 0) }} tok</strong>
+                  <span class="text-muted poly-text-11">({{ "{:,}".format(m.input_tokens or 0) }} in · {{ "{:,}".format(m.output_tokens or 0) }} out)</span>
+                </div>
+                {% endfor %}
+              </div>
+              {% else %}
+              <span class="text-muted poly-text-12">No tokens used in current 5h window</span>
+              {% endif %}
+            </td>
+            <td>
+              <strong>{{ "{:,}".format(acc.window_total_tokens or 0) }}</strong>
+              <div class="text-muted poly-text-11">
+                In: {{ "{:,}".format(acc.window_input_tokens or 0) }} &bull; Out: {{ "{:,}".format(acc.window_output_tokens or 0) }}{% if acc.window_cache_read_tokens %} &bull; Cache: {{ "{:,}".format(acc.window_cache_read_tokens) }}{% endif %}
+              </div>
+            </td>
+            <td>
+              <span class="badge {% if acc.is_exhausted %}badge-danger{% elif (acc.window_refresh_secs or 0) > 0 %}badge-warning{% else %}badge-success{% endif %} poly-refresh-countdown"
+                    data-reset-epoch="{{ acc.window_reset_epoch or 0 }}"
+                    data-exhausted="{{ '1' if acc.is_exhausted else '0' }}">
+                {% if acc.is_exhausted %}⏳ {{ acc.window_refresh_text }}{% elif (acc.window_refresh_secs or 0) > 0 %}↻ {{ acc.window_refresh_text }}{% else %}✓ Ready{% endif %}
+              </span>
+              <div class="text-muted poly-text-11 poly-window-clock"
+                   data-start-epoch="{{ acc.window_start_epoch or 0 }}"
+                   data-reset-epoch="{{ acc.window_reset_epoch or 0 }}">
+                {% if acc.window_utilization is not none %}{{ acc.window_utilization|round(0)|int }}% used{% endif %}
+              </div>
+            </td>
+            <td>
+              <div class="poly-row-gap-8">
+                <div class="progress-bar-bg poly-progress-w80" role="meter" aria-label="{{ acc.name }} 5-hour cycle progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ acc.window_elapsed_pct or 0 }}" aria-valuetext="{{ acc.window_elapsed_pct or 0 }}% through 5-hour refresh cycle, refreshes {{ acc.window_refresh_text or 'Ready' }}">
+                  <div class="progress-bar-fill {% if acc.is_exhausted %}fill-danger{% else %}fill-orange{% endif %}"
+                       data-pct="{{ acc.window_elapsed_pct or 0 }}"></div>
+                </div>
+                <span>{{ acc.window_elapsed_pct or 0 }}%</span>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr data-empty-row="1"><td colspan="7" class="text-center text-muted">No accounts connected yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Providers Breakdown -->
+<div class="settings-card full-width poly-card-mb">
+  <div class="card-header">
+    <h2>Smart Router breakdown by provider</h2>
+  </div>
+  <div class="card-body">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Data table">
+      <table class="pricing-table dashboard-filterable">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Requests</th>
+            <th>Input Tokens</th>
+            <th>Output Tokens</th>
+            <th>Total Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in stats.by_provider %}
+          {% set pid = p.provider or 'claude' %}
+          {% set p_short = provider_catalog[pid].name if pid in provider_catalog else pid|capitalize %}
+          <tr>
+            <td><span class="badge badge-provider provider-{{ pid }}">{{ p_short }}</span></td>
+            <td><strong>{{ "{:,}".format(p.requests) }}</strong></td>
+            <td>{{ "{:,}".format(p.input_tokens) }}</td>
+            <td>{{ "{:,}".format(p.output_tokens) }}</td>
+            <td><strong>{{ "{:,}".format((p.input_tokens or 0) + (p.output_tokens or 0)) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr data-empty-row="1"><td colspan="5" class="text-center text-muted">No routed requests recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Custom Gateway Telemetry -->
+<div class="settings-card full-width poly-card-mb">
+  <div class="card-header">
+    <h2>Web workspace vs Custom AI Gateway (:8787)</h2>
+  </div>
+  <div class="card-body">
+    <div class="table-responsive poly-card-mb">
+      <table class="pricing-table">
+        <thead>
+          <tr>
+            <th>Source</th>
+            <th>Requests</th>
+            <th>Input Tokens</th>
+            <th>Output Tokens</th>
+            <th>Total Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in stats.by_source or [] %}
+          <tr>
+            <td><strong>{{ 'Custom AI Gateway (:8787)' if s.source == 'gateway' else 'Poly Web Workspace (:5000)' }}</strong></td>
+            <td>{{ "{:,}".format(s.requests or 0) }}</td>
+            <td>{{ "{:,}".format(s.input_tokens or 0) }}</td>
+            <td>{{ "{:,}".format(s.output_tokens or 0) }}</td>
+            <td><strong>{{ "{:,}".format((s.input_tokens or 0) + (s.output_tokens or 0)) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr data-empty-row="1"><td colspan="5" class="text-center text-muted">No traffic recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h4 class="poly-section-subhead">Recent Gateway Requests</h4>
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Data table">
+      <table class="pricing-table dashboard-filterable">
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Client</th>
+            <th>Endpoint</th>
+            <th>Provider / Account</th>
+            <th>Model</th>
+            <th>Tools</th>
+            <th>Latency</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for g in stats.recent_gateway_requests or [] %}
+          <tr>
+            <td><small class="text-muted">{{ g.created_at }}</small></td>
+            <td><span class="badge badge-route">{{ g.client_label }}</span></td>
+            <td><code>{{ g.endpoint }}</code></td>
+            <td>{{ g.provider_used }} {% if g.account_name %}({{ g.account_name }}){% endif %}</td>
+            <td><code>{{ g.requested_model }}</code></td>
+            <td>{{ 'Yes' if g.has_tools else '—' }}</td>
+            <td>{{ g.latency_ms }} ms</td>
+            <td><span class="badge {% if g.status_code == 200 %}badge-success{% else %}badge-danger{% endif %}">{{ g.status_code }}</span></td>
+          </tr>
+          {% else %}
+          <tr data-empty-row="1"><td colspan="8" class="text-center text-muted">No external Custom Gateway requests logged yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Detailed Model Breakdown -->
+<div class="settings-card full-width">
+  <div class="card-header">
+    <h2>Model token summary</h2>
+  </div>
+  <div class="card-body">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Data table">
+      <table class="pricing-table dashboard-filterable">
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Requests</th>
+            <th>Input Tokens</th>
+            <th>Output Tokens</th>
+            <th>Cache Read</th>
+            <th>Total Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in stats.by_model %}
+          <tr>
+            <td><strong>{{ item.model }}</strong></td>
+            <td>{{ "{:,}".format(item.requests) }}</td>
+            <td>{{ "{:,}".format(item.input_tokens) }}</td>
+            <td>{{ "{:,}".format(item.output_tokens) }}</td>
+            <td>{{ "{:,}".format(item.cache_read_tokens) }}</td>
+            <td><strong>{{ "{:,}".format((item.input_tokens or 0) + (item.output_tokens or 0)) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr data-empty-row="1"><td colspan="6" class="text-center text-muted">No usage recorded yet. Start a chat!</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
