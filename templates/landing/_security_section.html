@@ -1,25 +1,25 @@
-<!-- 11. Authentication & Security -->
+<!-- Authentication & Security -->
 <section id="security" class="poly-land-section" data-reveal>
   <div id="auth" class="poly-land-auth-band">
     <div class="poly-land-auth-copy">
       <div class="poly-land-eyebrow">AUTHENTICATION &amp; SECURITY</div>
       <h2>Your workspace. Your control.</h2>
       <p>
-        Authenticate workspace sessions through Google using Auth0 OpenID Connect, with local authentication and encrypted credential storage.
+        Authenticate sessions through Google via Auth0 OpenID Connect, preserve local authentication, and keep credentials sealed with AES-256-GCM storage.
       </p>
-      <div class="poly-land-security-pills">
-        <span class="poly-hero-pill">Google OIDC</span>
-        <span class="poly-hero-pill">PKCE / State / Nonce</span>
-        <span class="poly-hero-pill">ALLOWED_EMAILS Guard</span>
-        <span class="poly-hero-pill">AES-256-GCM Vault</span>
-        <span class="poly-hero-pill">Strict Content Security Policy</span>
-      </div>
+      <ul class="poly-land-sec-specs">
+        <li>Google OIDC (Auth0)</li>
+        <li>PKCE / State / Nonce</li>
+        <li>ALLOWED_EMAILS Guard</li>
+        <li>AES-256-GCM Vault</li>
+        <li>Strict CSP Headers</li>
+      </ul>
     </div>
 
     <div class="poly-land-auth-action">
       <div class="poly-land-auth-status">
         <div class="poly-land-eyebrow poly-land-auth-sub-eyebrow">GOOGLE AUTHENTICATION</div>
-        <p class="poly-land-auth-panel-copy">Connect your Google account and securely access your Poly workspace.</p>
+        <p class="poly-land-auth-panel-copy">Connect your Google account or manage local sign-in settings.</p>
 
         {% if auth0_configured %}
         <a href="{{ url_for('auth.auth0_login') }}" class="btn-google-poly">
