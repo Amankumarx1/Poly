@@ -184,6 +184,18 @@ def init_db() -> None:
             last_used_at TIMESTAMP DEFAULT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT DEFAULT 'user',
+            is_active INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_login_at TIMESTAMP DEFAULT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
         CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
             chunk_id UNINDEXED,
             doc_id UNINDEXED,
@@ -1110,6 +1122,118 @@ def verify_app_pin(pin: str) -> bool:
     if ok:
         set_app_pin((pin or "").strip())
     return ok
+
+
+# ==========================================
+# Local Email & Password User Accounts
+# ==========================================
+
+_DUMMY_SCRYPT_SALT = b"poly-dummy-salt!"
+_COMMON_PASSWORDS = {
+    "password123", "qwertyuiop", "admin12345", "polyworkspace",
+    "1234567890", "0987654321", "letmein1234", "welcome123",
+}
+
+
+def validate_password_strength(password: str) -> Tuple[bool, str]:
+    """Enforce strong password rules (10+ chars, 4+ distinct, non-sequential/common)."""
+    raw = str(password or "")
+    lower = raw.strip().lower()
+    weak_seq = (
+        "01234567890123456789" in lower
+        or (len(lower) >= 6 and lower in "98765432109876543210")
+        or (len(lower) >= 6 and lower in "abcdefghijklmnopqrstuvwxyz")
+    )
+    if len(raw) < 10 or len(set(raw)) < 4 or weak_seq or lower in _COMMON_PASSWORDS:
+        return False, "Password must be at least 10 characters with 4+ distinct characters and not sequential/common."
+    return True, ""
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = _derive_scrypt(password.encode("utf-8"), salt, n=16384)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def _verify_password_hash(password: str, stored_hash: str) -> bool:
+    if not stored_hash or not stored_hash.startswith("scrypt$"):
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3:
+        return False
+    try:
+        salt = bytes.fromhex(parts[1])
+        expected = bytes.fromhex(parts[2])
+        cand = _derive_scrypt(password.encode("utf-8"), salt, n=16384)
+        return hmac.compare_digest(cand, expected)
+    except Exception:
+        return False
+
+
+def get_local_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return None
+    conn = get_db_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, email, name, role, is_active, created_at, last_login_at FROM users WHERE email = ?",
+            (clean_email,),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def create_local_user(email: str, password: str, name: str = "", role: str = "user") -> Dict[str, Any]:
+    """Create a salted scrypt local account; raises ValueError on invalid input or conflict."""
+    clean_email = (email or "").strip().lower()
+    if not clean_email or "@" not in clean_email or len(clean_email) > 254:
+        raise ValueError("Please enter a valid email address.")
+    ok_pw, pw_err = validate_password_strength(password)
+    if not ok_pw:
+        raise ValueError(pw_err)
+    clean_name = (name or "").strip()[:80] or clean_email.split("@", 1)[0]
+    pw_hash = _hash_password(password)
+    uid = str(uuid.uuid4())
+    conn = get_db_connection()
+    try:
+        with conn:
+            conn.execute(
+                """INSERT INTO users (id, email, name, password_hash, role, is_active)
+                   VALUES (?, ?, ?, ?, ?, 1)""",
+                (uid, clean_email, clean_name, pw_hash, role if role in ("user", "admin") else "user"),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("Unable to create account with that email address.") from exc
+    finally:
+        conn.close()
+    return {"id": uid, "email": clean_email, "name": clean_name, "role": role}
+
+
+def verify_local_user(email: str, password: str) -> Optional[Dict[str, Any]]:
+    """Verify email + password with constant-time dummy scrypt work on missing accounts."""
+    clean_email = (email or "").strip().lower()
+    raw_pw = str(password or "")
+    conn = get_db_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, email, name, password_hash, role, is_active FROM users WHERE email = ?",
+            (clean_email,),
+        ).fetchone()
+        if not row:
+            try:
+                _derive_scrypt(raw_pw.encode("utf-8"), _DUMMY_SCRYPT_SALT, n=16384)
+            except Exception:
+                pass
+            return None
+        if not row["is_active"] or not _verify_password_hash(raw_pw, row["password_hash"]):
+            return None
+        with conn:
+            conn.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],))
+        return {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"]}
+    finally:
+        conn.close()
 
 
 # ==========================================

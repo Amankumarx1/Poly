@@ -45,6 +45,8 @@ def _get_or_create_gateway_key() -> str:
 class Config:
     """Application configuration loaded from environment variables and defaults."""
 
+    BASE_DIR = BASE_DIR
+
     # Legacy fallback strictly for one-time enc::v1:: -> enc::v2:: vault migration
     LEGACY_FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "").strip()
 

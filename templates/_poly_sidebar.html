@@ -150,7 +150,7 @@
   <div class="sidebar-footer">
     <div id="sidebar-user-popover" class="sidebar-user-popover poly-hidden" role="menu"
       aria-label="Workspace & account menu">
-      {% if window_5h %}
+      {% if is_admin and window_5h %}
       <a href="{{ url_for('settings_view') }}#usage-section" data-poly-click="openSettingsModal"
         data-settings-section="usage-section" class="sidebar-popover-quota" role="menuitem">
         <div class="budget-meta">
@@ -164,11 +164,15 @@
       </a>
       {% endif %}
       <a href="{{ url_for('settings_view') }}#usage-section" data-poly-click="openSettingsModal"
-        data-settings-section="usage-section" class="sidebar-popover-item" role="menuitem">Usage &amp;
-        stats</a>
+        data-settings-section="usage-section" class="sidebar-popover-item" role="menuitem">Usage &amp; stats</a>
+      {% if is_admin %}
       <a href="{{ url_for('settings_view') }}" data-poly-click="openSettingsModal"
         data-settings-section="providers-section" class="sidebar-popover-item" role="menuitem">Settings &amp; accounts ({{
         active_account_count }})</a>
+      {% else %}
+      <a href="{{ url_for('settings_view') }}" data-poly-click="openSettingsModal"
+        data-settings-section="providers-section" class="sidebar-popover-item" role="menuitem">Preferences &amp; info</a>
+      {% endif %}
       <button type="button" class="sidebar-popover-item" data-poly-click="toggleTheme" role="menuitem">Switch Light /
         Dark theme</button>
       <a href="{{ url_for('auth.logout') }}" class="sidebar-popover-item sidebar-popover-danger" role="menuitem">Sign
@@ -177,7 +181,7 @@
 
     <div class="sidebar-user-row">
       <button type="button" class="sidebar-user-trigger" id="btn-sidebar-user-menu" data-poly-click="toggleUserMenu"
-        aria-expanded="false" aria-controls="sidebar-user-popover" title="Account, 5h usage &amp; sign out">
+        aria-expanded="false" aria-controls="sidebar-user-popover" title="Account, usage &amp; sign out">
         {% if current_user.picture %}
         <img src="{{ current_user.picture }}" class="user-avatar" alt="Avatar">
         {% else %}
@@ -185,8 +189,7 @@
         {% endif %}
         <div class="user-text">
           <span class="user-name">{{ current_user.name }}</span>
-          <span class="user-meta-line">{{ active_account_count }} active{% if window_5h and window_5h.refresh_secs %}
-            &middot; {{ window_5h.refresh_text }}{% endif %} ⌄</span>
+          <span class="user-meta-line">{% if is_admin %}{{ active_account_count }} active{% if window_5h and window_5h.refresh_secs %} &middot; {{ window_5h.refresh_text }}{% endif %}{% else %}Poly Workspace{% endif %} ⌄</span>
         </div>
       </button>
       <a href="{{ url_for('settings_view') }}" id="nav-settings-link" data-poly-click="openSettingsModal"

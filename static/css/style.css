@@ -3905,6 +3905,7 @@ html.poly-sidebar-animating .poly-sidebar {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   scroll-behavior: smooth;
+  position: relative;
 }
 
 .poly-land-nav {
@@ -3912,7 +3913,7 @@ html.poly-sidebar-animating .poly-sidebar {
   top: 0;
   z-index: var(--z-topbar);
   background-color: var(--topbar-glass);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -3921,14 +3922,14 @@ html.poly-sidebar-animating .poly-sidebar {
 .poly-land-section,
 .poly-land-footer-inner {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1180px;
   margin: 0 auto;
   padding-left: 28px;
   padding-right: 28px;
 }
 
 .poly-land-nav-inner {
-  height: 62px;
+  height: 68px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3948,7 +3949,7 @@ html.poly-sidebar-animating .poly-sidebar {
 .poly-land-badge {
   font-size: 11px;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: var(--radius-full);
   background-color: var(--accent-subtle);
   border: 1px solid var(--accent-border);
@@ -3958,7 +3959,7 @@ html.poly-sidebar-animating .poly-sidebar {
 .poly-land-links {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 26px;
 }
 
 .poly-land-links a {
@@ -3985,16 +3986,83 @@ html.poly-sidebar-animating .poly-sidebar {
   white-space: nowrap;
 }
 
+/* First Screen Hero Stage (Atmospheric Warm Orange-Charcoal Palette) */
+.poly-land-hero-stage {
+  position: relative;
+  overflow: hidden;
+  padding-top: 34px;
+  padding-bottom: 52px;
+  background:
+    radial-gradient(ellipse 85% 65% at 24% -5%, rgba(255, 130, 72, 0.28), transparent 62%),
+    radial-gradient(ellipse 65% 55% at 78% 12%, rgba(255, 110, 45, 0.16), transparent 60%),
+    linear-gradient(180deg, rgba(255, 130, 72, 0.09) 0%, var(--bg-canvas) 82%);
+}
+
+[data-theme="light"] .poly-land-hero-stage {
+  background:
+    radial-gradient(ellipse 85% 65% at 24% -5%, rgba(255, 130, 72, 0.22), transparent 62%),
+    radial-gradient(ellipse 65% 55% at 78% 12%, rgba(194, 65, 12, 0.10), transparent 60%),
+    linear-gradient(180deg, rgba(255, 130, 72, 0.08) 0%, var(--bg-canvas) 85%);
+}
+
+.poly-land-ambient-orb {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(42px);
+  opacity: 0.48;
+}
+
+.poly-land-orb-left {
+  width: 240px;
+  height: 240px;
+  left: -80px;
+  bottom: 24px;
+  background: radial-gradient(circle, rgba(255, 130, 72, 0.42), transparent 70%);
+}
+
+.poly-land-orb-right {
+  width: 280px;
+  height: 280px;
+  right: -70px;
+  top: -40px;
+  background: radial-gradient(circle, rgba(255, 110, 45, 0.36), transparent 70%);
+}
+
 .poly-land-hero {
-  padding-top: 64px;
-  padding-bottom: 56px;
+  position: relative;
+  z-index: 2;
 }
 
 .poly-land-hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-  gap: 40px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 22px;
+  align-items: stretch;
+}
+
+/* Left Swept-Bevel Frosted Glass Card */
+.poly-land-glass-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 40px 44px 36px 38px;
+  border-radius: 28px 132px 28px 28px;
+  background: linear-gradient(155deg, rgba(255, 130, 72, 0.14) 0%, rgba(22, 25, 30, 0.72) 55%, rgba(11, 12, 15, 0.88) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(22px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 24px 54px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="light"] .poly-land-glass-card {
+  background: linear-gradient(155deg, rgba(255, 130, 72, 0.14) 0%, rgba(255, 255, 255, 0.88) 56%, rgba(255, 255, 255, 0.96) 100%);
+  border: 1px solid rgba(194, 65, 12, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--shadow-lg);
 }
 
 .poly-land-eyebrow {
@@ -4004,22 +4072,23 @@ html.poly-sidebar-animating .poly-sidebar {
   letter-spacing: 0.08em;
   color: var(--accent-color);
   margin-bottom: 14px;
+  padding-right: 40px;
 }
 
-.poly-land-hero-copy h1 {
-  font-size: clamp(36px, 5vw, 54px);
+.poly-land-glass-card h1 {
+  font-size: clamp(36px, 4.6vw, 54px);
   font-weight: 700;
   letter-spacing: -0.035em;
-  line-height: 1.08;
-  margin-bottom: 16px;
+  line-height: 1.04;
+  margin-bottom: 18px;
   color: var(--text-primary);
 }
 
 .poly-land-lead {
-  font-size: 15.5px;
+  font-size: 15px;
   line-height: 1.65;
-  color: var(--text-muted);
-  max-width: 540px;
+  color: var(--text-secondary);
+  max-width: 500px;
   margin-bottom: 26px;
 }
 
@@ -4028,16 +4097,15 @@ html.poly-sidebar-animating .poly-sidebar {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-bottom: 22px;
+  margin-bottom: 24px;
 }
 
-.poly-land-google-btn,
 .poly-land-primary-btn,
 .poly-land-secondary-btn {
   width: auto;
-  min-width: 175px;
+  min-width: 162px;
   height: 42px;
-  padding: 0 18px;
+  padding: 0 20px;
   text-decoration: none;
 }
 
@@ -4045,21 +4113,66 @@ html.poly-sidebar-animating .poly-sidebar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
-  color: var(--text-dim);
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.poly-land-trust-chip {
+  color: var(--text-secondary);
 }
 
 .poly-land-dot {
   color: var(--border-color);
 }
 
-.poly-land-preview {
-  background-color: var(--bg-surface);
+/* Right Showcase Surface + Elevated Perspective Preview */
+.poly-land-showcase-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  border-radius: 28px;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 20px;
+  background-color: var(--bg-surface);
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    radial-gradient(circle at 80% 15%, rgba(255, 130, 72, 0.14), transparent 55%);
+  background-size: 12px 12px, 100% 100%;
   box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+[data-theme="light"] .poly-land-showcase-card {
+  background-image:
+    radial-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+    radial-gradient(circle at 80% 15%, rgba(255, 130, 72, 0.14), transparent 55%);
+}
+
+.poly-land-device-frame {
+  width: 100%;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow:
+    0 22px 46px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 130, 72, 0.14);
+  transform: perspective(1100px) rotateY(-4deg) rotateX(2deg) rotateZ(-1deg);
+  transition: transform 0.35s var(--ease-out-expo), box-shadow 0.35s var(--ease-out-expo);
+}
+
+[data-theme="light"] .poly-land-device-frame {
+  background-color: var(--bg-surface);
+  box-shadow:
+    0 18px 40px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(194, 65, 12, 0.15);
+}
+
+.poly-land-showcase-card:hover .poly-land-device-frame {
+  transform: perspective(1100px) rotateY(0deg) rotateX(0deg) rotateZ(0deg);
 }
 
 .poly-land-preview-head {
@@ -4067,9 +4180,33 @@ html.poly-sidebar-animating .poly-sidebar {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 14px;
+  margin-bottom: 12px;
+}
+
+.poly-land-preview-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.poly-land-window-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.poly-land-window-dots i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--border-color);
+}
+
+.poly-land-window-dots i:first-child {
+  background-color: var(--accent-color);
 }
 
 .poly-land-preview-title {
@@ -4087,41 +4224,72 @@ html.poly-sidebar-animating .poly-sidebar {
   color: var(--success);
 }
 
-.poly-land-route-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.poly-land-table-wrap {
+  width: 100%;
+  overflow-x: auto;
 }
 
-.poly-land-route-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 11px 13px;
-  border-radius: var(--radius-sm);
+.poly-land-router-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 7px;
+}
+
+.poly-land-router-table th {
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  padding: 0 10px 4px;
+}
+
+.poly-land-router-table th.poly-col-right,
+.poly-land-router-table td.poly-col-right {
+  text-align: right;
+}
+
+.poly-land-router-table tbody tr {
   background-color: var(--bg-raised);
-  border: 1px solid var(--border-subtle);
 }
 
-.poly-land-route-row strong {
-  display: block;
-  font-size: 13px;
+.poly-land-router-table td {
+  padding: 10px 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.poly-land-router-table td:first-child {
+  border-left: 1px solid var(--border-subtle);
+  border-top-left-radius: var(--radius-sm);
+  border-bottom-left-radius: var(--radius-sm);
   font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: 2px;
+  white-space: nowrap;
 }
 
-.poly-land-route-row span {
+.poly-land-router-table td:last-child {
+  border-right: 1px solid var(--border-subtle);
+  border-top-right-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.poly-land-router-table code {
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--accent-color);
+  font-weight: 600;
 }
 
 .poly-land-tag {
-  flex-shrink: 0;
+  display: inline-block;
   font-size: 11px;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 3px 10px;
   border-radius: var(--radius-full);
   background-color: var(--bg-hover);
   color: var(--text-secondary);
@@ -4136,46 +4304,74 @@ html.poly-sidebar-animating .poly-sidebar {
 
 .poly-land-tag-gemini {
   background-color: var(--info-bg);
+  border-color: transparent;
   color: var(--info);
 }
 
 .poly-land-tag-groq {
   background-color: var(--success-bg);
+  border-color: transparent;
   color: var(--success);
 }
 
 .poly-land-preview-foot {
-  margin-top: 14px;
-  padding-top: 12px;
+  margin-top: 10px;
+  padding-top: 11px;
   border-top: 1px solid var(--border-subtle);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   font-size: 11.5px;
   color: var(--text-dim);
 }
 
-.poly-land-preview-foot code {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-secondary);
+.poly-land-foot-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
+.poly-land-gateway-addr {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.poly-land-gw-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+}
+
+.poly-land-gateway-addr code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+  background-color: var(--bg-raised);
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+}
+
+/* 03. Features Section */
 .poly-land-section {
-  padding-top: 40px;
-  padding-bottom: 44px;
+  padding-top: 48px;
+  padding-bottom: 48px;
 }
 
 .poly-land-section-head {
-  max-width: 620px;
-  margin-bottom: 26px;
+  max-width: 640px;
+  margin-bottom: 28px;
 }
 
 .poly-land-section-head h2 {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   margin-bottom: 8px;
 }
 
@@ -4194,18 +4390,44 @@ html.poly-sidebar-animating .poly-sidebar {
 .poly-land-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 20px;
-  transition: border-color var(--transition-fast), transform var(--transition-fast);
+  border-radius: var(--radius-lg);
+  padding: 22px;
+  transition: border-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .poly-land-card:hover {
-  border-color: var(--border-color);
-  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.poly-land-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.poly-land-card-num {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-color);
+}
+
+.poly-land-card-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
 }
 
 .poly-land-card h3 {
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 8px;
@@ -4213,19 +4435,21 @@ html.poly-sidebar-animating .poly-sidebar {
 
 .poly-land-card p {
   font-size: 13px;
-  line-height: 1.58;
+  line-height: 1.6;
   color: var(--text-muted);
 }
 
+/* 04. Authentication & Security Band */
 .poly-land-auth-band {
-  background-color: var(--bg-surface);
+  background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-raised) 100%);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 28px 30px;
+  border-radius: 24px;
+  padding: 32px 34px;
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
-  gap: 28px;
+  gap: 30px;
   align-items: center;
+  box-shadow: var(--shadow-md);
 }
 
 .poly-land-auth-copy h2 {
@@ -4237,7 +4461,7 @@ html.poly-sidebar-animating .poly-sidebar {
 
 .poly-land-auth-copy p {
   font-size: 13.5px;
-  line-height: 1.62;
+  line-height: 1.65;
   color: var(--text-muted);
   margin-bottom: 18px;
 }
@@ -4249,17 +4473,21 @@ html.poly-sidebar-animating .poly-sidebar {
 }
 
 .poly-land-auth-status {
-  background-color: var(--bg-raised);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 20px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 22px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
+[data-theme="light"] .poly-land-auth-status {
+  background-color: var(--bg-surface);
+}
+
 .poly-land-auth-status strong {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -4275,10 +4503,51 @@ html.poly-sidebar-animating .poly-sidebar {
   text-decoration: none;
 }
 
+/* 05. Final Call To Action */
+.poly-land-cta-section {
+  padding-top: 12px;
+  padding-bottom: 52px;
+}
+
+.poly-land-cta-banner {
+  background: linear-gradient(135deg, var(--accent-subtle) 0%, var(--bg-surface) 70%);
+  border: 1px solid var(--accent-border);
+  border-radius: 22px;
+  padding: 28px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.poly-land-cta-banner h2 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 6px;
+}
+
+.poly-land-cta-banner p {
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.poly-land-cta-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.poly-land-cta-actions a {
+  text-decoration: none;
+}
+
+/* 06. Footer */
 .poly-land-footer {
   border-top: 1px solid var(--border-subtle);
   padding: 24px 0 36px;
-  margin-top: 16px;
 }
 
 .poly-land-footer-inner {
@@ -4292,15 +4561,25 @@ html.poly-sidebar-animating .poly-sidebar {
 .poly-land-footer-brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   font-size: 12.5px;
   color: var(--text-dim);
+}
+
+.poly-land-footer-brand strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.poly-land-footer-glyph {
+  color: var(--accent-color);
+  font-size: 14px;
 }
 
 .poly-land-footer-links {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 20px;
 }
 
 .poly-land-footer-links a {
@@ -4311,6 +4590,11 @@ html.poly-sidebar-animating .poly-sidebar {
 
 .poly-land-footer-links a:hover {
   color: var(--text-primary);
+}
+
+.poly-land-footer-copy {
+  font-size: 12px;
+  color: var(--text-dim);
 }
 
 /* Upgraded Authentication Page Helpers */
@@ -4461,10 +4745,181 @@ html.poly-sidebar-animating .poly-sidebar {
   background-color: var(--border-subtle);
 }
 
+/* ==========================================================================
+   Auth Page Form Controls & Clean Split Card Structure
+   ========================================================================== */
+
+.poly-auth-card {
+  position: relative;
+  max-width: 420px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 32px 32px 28px;
+}
+
+.poly-auth-card-utility {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.poly-auth-theme-btn {
+  opacity: 0.72;
+}
+
+.poly-auth-theme-btn:hover {
+  opacity: 1;
+}
+
+.poly-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.poly-auth-form .form-group {
+  margin-bottom: 0;
+}
+
+.poly-auth-form .form-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.poly-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.poly-password-wrap .form-input {
+  padding-right: 38px;
+}
+
+.poly-password-toggle {
+  position: absolute;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.poly-password-toggle:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-hover);
+}
+
+.poly-auth-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.poly-auth-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.poly-auth-remember input[type="checkbox"] {
+  accent-color: var(--accent-color);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.poly-auth-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent-color);
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.poly-auth-link-btn:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.poly-btn-auth-submit {
+  height: 40px;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 2px;
+  text-decoration: none;
+}
+
+.poly-auth-rule {
+  height: 1px;
+  width: 100%;
+  background-color: var(--border-subtle);
+  margin: 18px 0;
+}
+
+.poly-auth-switch-row {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.poly-auth-loopback-form {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-subtle);
+  text-align: center;
+}
+
+.poly-auth-loopback-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+  border-radius: var(--radius-xs);
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.poly-auth-loopback-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-raised);
+}
+
 @media (max-width: 960px) {
   .poly-land-hero-grid,
   .poly-land-auth-band {
     grid-template-columns: 1fr;
+  }
+  .poly-land-device-frame {
+    transform: none;
+  }
+  .poly-land-glass-card {
+    border-radius: 24px 88px 24px 24px;
+    padding: 32px 30px;
   }
   .poly-land-feature-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4494,12 +4949,20 @@ html.poly-sidebar-animating .poly-sidebar {
     padding-left: 16px;
     padding-right: 16px;
   }
+  .poly-land-glass-card {
+    border-radius: 22px 56px 22px 22px;
+    padding: 26px 22px;
+  }
+  .poly-land-showcase-card {
+    padding: 16px;
+    border-radius: 22px;
+  }
   .poly-land-feature-grid {
     grid-template-columns: 1fr;
   }
-  .poly-land-google-btn,
   .poly-land-primary-btn,
-  .poly-land-secondary-btn {
+  .poly-land-secondary-btn,
+  .poly-land-cta-actions a {
     width: 100%;
   }
 }

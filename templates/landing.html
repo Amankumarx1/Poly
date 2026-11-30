@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}Poly — Multi-Agent AI Workspace{% endblock %}
+{% block title %}Poly — Personal AI Workspace{% endblock %}
 
 {% block content %}
 <main id="main-content" tabindex="-1" class="poly-landing-page">
-  <!-- Sticky Top Navigation -->
+  <!-- 01. Sticky Navigation Bar (68px) -->
   <header class="poly-land-nav">
     <div class="poly-land-nav-inner">
       <a href="{{ url_for('index') }}" class="poly-land-brand">
@@ -27,146 +27,178 @@
           </svg>
         </button>
         <a href="{{ url_for('auth.login') }}" class="btn btn-secondary poly-land-signin">Sign in</a>
-        {% if auth0_configured %}
-        <a href="{{ url_for('auth.auth0_login') }}" class="btn btn-primary poly-land-cta">Get started</a>
-        {% elif google_configured %}
-        <a href="{{ url_for('auth.google_login') }}" class="btn btn-primary poly-land-cta">Get started</a>
-        {% else %}
-        <a href="{{ url_for('auth.login') }}" class="btn btn-primary poly-land-cta">Open workspace</a>
-        {% endif %}
+        <a href="{{ url_for('chat_view') }}" class="btn btn-primary poly-land-cta">Open workspace</a>
       </div>
     </div>
   </header>
 
-  <!-- Hero Section -->
-  <section class="poly-land-hero">
-    <div class="poly-land-hero-grid">
-      <div class="poly-land-hero-copy">
-        <div class="poly-land-eyebrow">MULTI-PROVIDER AI · LOCAL GATEWAY · AUTH0 OIDC</div>
-        <h1>One workspace.<br>Every model.</h1>
-        <p class="poly-land-lead">
-          Route coding to Claude, live research to Gemini, and fast Q&amp;A to Groq or GPT — from one private web workspace with Chrome session sync, scoped Knowledge, and Google Auth0 sign-in.
-        </p>
+  <!-- 02. First Screen Hero Stage (Glass Card + Angled Showcase) -->
+  <section class="poly-land-hero-stage" aria-label="Poly workspace overview">
+    <div class="poly-land-ambient-orb poly-land-orb-left" aria-hidden="true"></div>
+    <div class="poly-land-ambient-orb poly-land-orb-right" aria-hidden="true"></div>
 
-        <div class="poly-land-hero-actions">
-          {% if auth0_configured %}
-          <a href="{{ url_for('auth.auth0_login') }}" class="btn-google-poly poly-land-google-btn">
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-            </svg>
-            <span>Continue with Google</span>
-            <span class="poly-auth-pill">Auth0</span>
-          </a>
-          <a href="{{ url_for('auth.login') }}" class="btn btn-secondary poly-land-secondary-btn">More sign-in options</a>
-          {% elif google_configured %}
-          <a href="{{ url_for('auth.google_login') }}" class="btn-google-poly poly-land-google-btn">
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-            </svg>
-            <span>Continue with Google</span>
-          </a>
-          <a href="{{ url_for('auth.login') }}" class="btn btn-secondary poly-land-secondary-btn">Workspace sign-in</a>
-          {% else %}
-          <a href="{{ url_for('auth.login') }}" class="btn btn-primary poly-land-primary-btn">Sign in to Poly</a>
-          <a href="{{ url_for('auth.login') }}#google-auth0" class="btn btn-secondary poly-land-secondary-btn">Google Auth0 setup</a>
-          {% endif %}
+    <div class="poly-land-hero">
+      <div class="poly-land-hero-grid">
+        <!-- Left Frosted Glass Card with Swept Cut Top-Right Silhouette -->
+        <div class="poly-land-glass-card">
+          <div class="poly-land-eyebrow">MULTI-PROVIDER AI · LOCAL GATEWAY · AUTH0 OIDC</div>
+          <h1>One workspace.<br>Every model.</h1>
+          <p class="poly-land-lead">
+            Route coding to Claude, live research to Gemini, and fast Q&amp;A to Groq or GPT — from one private workspace with Chrome session sync, scoped Knowledge, and Google Auth0 sign-in.
+          </p>
+
+          <div class="poly-land-hero-actions">
+            {% if auth0_configured %}
+            <a href="{{ url_for('auth.auth0_login') }}" class="btn btn-primary poly-land-primary-btn">Sign in to Poly</a>
+            <a href="#auth" class="btn btn-secondary poly-land-secondary-btn">Google Auth0 setup</a>
+            {% elif google_configured %}
+            <a href="{{ url_for('auth.google_login') }}" class="btn btn-primary poly-land-primary-btn">Sign in to Poly</a>
+            <a href="#auth" class="btn btn-secondary poly-land-secondary-btn">Google Auth0 setup</a>
+            {% else %}
+            <a href="{{ url_for('auth.login') }}" class="btn btn-primary poly-land-primary-btn">Sign in to Poly</a>
+            <a href="#auth" class="btn btn-secondary poly-land-secondary-btn">Google Auth0 setup</a>
+            {% endif %}
+          </div>
+
+          <div class="poly-land-meta-strip">
+            <span class="poly-land-trust-chip">Auth0 Google OIDC</span>
+            <span class="poly-land-dot" aria-hidden="true">&middot;</span>
+            <span class="poly-land-trust-chip">5-hour Account Pool</span>
+            <span class="poly-land-dot" aria-hidden="true">&middot;</span>
+            <span class="poly-land-trust-chip">Local AES-256 Vault</span>
+          </div>
         </div>
 
-        <div class="poly-land-meta-strip">
-          <span>Auth0 Google OIDC</span>
-          <span class="poly-land-dot" aria-hidden="true">·</span>
-          <span>5-Hour Account Pool</span>
-          <span class="poly-land-dot" aria-hidden="true">·</span>
-          <span>Local AES-256 Vault</span>
-        </div>
+        <!-- Right Showcase Surface + Elevated Intent Router Device Frame -->
+        <aside class="poly-land-showcase-card" aria-label="Intent Router & Pool Preview">
+          <div class="poly-land-device-frame">
+            <div class="poly-land-preview-head">
+              <div class="poly-land-preview-brand">
+                <span class="poly-land-window-dots" aria-hidden="true">
+                  <i></i><i></i><i></i>
+                </span>
+                <span class="poly-land-preview-title">Intent Router &amp; Pool Preview</span>
+              </div>
+              <span class="poly-land-status-pill">Live Gateway</span>
+            </div>
+
+            <div class="poly-land-table-wrap">
+              <table class="poly-land-router-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Intent</th>
+                    <th scope="col">Description</th>
+                    <th scope="col" class="poly-col-right">Routing</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>/code</code></td>
+                    <td>Architecture &amp; Diffs</td>
+                    <td class="poly-col-right"><span class="poly-land-tag poly-land-tag-claude">Claude</span></td>
+                  </tr>
+                  <tr>
+                    <td><code>/web</code></td>
+                    <td>Grounded Search</td>
+                    <td class="poly-col-right"><span class="poly-land-tag poly-land-tag-gemini">Gemini</span></td>
+                  </tr>
+                  <tr>
+                    <td><code>/qa</code></td>
+                    <td>Ultra-low Latency</td>
+                    <td class="poly-col-right"><span class="poly-land-tag poly-land-tag-groq">Groq / GPT</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Compare</strong></td>
+                    <td>Multi-Model</td>
+                    <td class="poly-col-right"><span class="poly-land-tag">Compare</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="poly-land-preview-foot">
+              <div class="poly-land-foot-badges">
+                <span>Protected by Auth0 Google OAuth</span>
+                <span aria-hidden="true">&middot;</span>
+                <span>Strict nonce CSP</span>
+              </div>
+              <div class="poly-land-gateway-addr" title="Local gateway address">
+                <span class="poly-land-gw-label">Gateway</span>
+                <code>127.0.0.1:8787</code>
+              </div>
+            </div>
+          </div>
+        </aside>
       </div>
-
-      <!-- Compact Workspace Matrix Card -->
-      <aside class="poly-land-preview" aria-label="Poly routing preview">
-        <div class="poly-land-preview-head">
-          <span class="poly-land-preview-title">Intent Router &amp; Pool Preview</span>
-          <span class="poly-land-status-pill">Live Gateway</span>
-        </div>
-        <div class="poly-land-route-list">
-          <div class="poly-land-route-row">
-            <div>
-              <strong>/code &middot; Architecture &amp; Diffs</strong>
-              <span>Code reviews, refactors, repository context</span>
-            </div>
-            <span class="poly-land-tag poly-land-tag-claude">Claude</span>
-          </div>
-          <div class="poly-land-route-row">
-            <div>
-              <strong>/web &middot; Grounded Search</strong>
-              <span>Docs, release notes, current web verification</span>
-            </div>
-            <span class="poly-land-tag poly-land-tag-gemini">Gemini</span>
-          </div>
-          <div class="poly-land-route-row">
-            <div>
-              <strong>/qa &middot; Ultra-low Latency</strong>
-              <span>Fast definitions, short scripts, summaries</span>
-            </div>
-            <span class="poly-land-tag poly-land-tag-groq">Groq / GPT</span>
-          </div>
-          <div class="poly-land-route-row">
-            <div>
-              <strong>Compare &middot; Multi-Model</strong>
-              <span>Run two models in parallel side-by-side</span>
-            </div>
-            <span class="poly-land-tag">Compare</span>
-          </div>
-        </div>
-        <div class="poly-land-preview-foot">
-          <span>Protected by Auth0 Google OAuth &amp; strict nonce CSP</span>
-          <code>127.0.0.1:8787</code>
-        </div>
-      </aside>
     </div>
   </section>
 
-  <!-- Core Features Grid -->
+  <!-- 03. Features Section (3-Column Grid x 2 Rows) -->
   <section id="features" class="poly-land-section">
     <div class="poly-land-section-head">
+      <div class="poly-land-eyebrow">WORKFLOW ARCHITECTURE</div>
       <h2>Built for high-throughput AI workflows</h2>
-      <p>Keep conversations, credentials, projects, and multi-account quotas organized in one fast local-first workspace.</p>
+      <p>Keep conversations, credentials, projects, and multi-account quotas organized in one fast, local-first workspace.</p>
     </div>
 
     <div class="poly-land-feature-grid">
       <article class="poly-land-card">
+        <div class="poly-land-card-meta">
+          <span class="poly-land-card-num">01.</span>
+          <span class="poly-land-card-tag">Smart routing</span>
+        </div>
         <h3>Auto-Routing &amp; Slash Intents</h3>
         <p>Use <code>/code</code>, <code>/web</code>, <code>/qa</code>, or automatic intent detection to send every prompt to the right model.</p>
       </article>
+
       <article class="poly-land-card">
+        <div class="poly-land-card-meta">
+          <span class="poly-land-card-num">02.</span>
+          <span class="poly-land-card-tag">Account pool</span>
+        </div>
         <h3>5-Hour Pool &amp; Extension Sync</h3>
-        <p>Load-balance across connected Claude accounts with health cooldowns and one-click Chrome extension session sync.</p>
+        <p>Load-balance across connected Claude accounts with health cooldowns and one-click Chrome extension sync.</p>
       </article>
+
       <article class="poly-land-card">
+        <div class="poly-land-card-meta">
+          <span class="poly-land-card-num">03.</span>
+          <span class="poly-land-card-tag">Compare</span>
+        </div>
         <h3>Side-by-Side Comparison</h3>
-        <p>Test prompts across Claude, Gemini, Groq, and OpenAI-compatible backends simultaneously without duplicating context.</p>
+        <p>Test prompts across Claude, Gemini, Groq, and OpenAI-compatible backends simultaneously.</p>
       </article>
+
       <article class="poly-land-card">
+        <div class="poly-land-card-meta">
+          <span class="poly-land-card-num">04.</span>
+          <span class="poly-land-card-tag">Workspace &amp; Search</span>
+        </div>
         <h3>Projects &amp; FTS5 Knowledge</h3>
         <p>Group chats with custom instructions, reusable prompts, and full-text indexed reference snippets scoped per project.</p>
       </article>
+
       <article class="poly-land-card">
+        <div class="poly-land-card-meta">
+          <span class="poly-land-card-num">05.</span>
+          <span class="poly-land-card-tag">Local Proxy</span>
+        </div>
         <h3>OpenAI &amp; Anthropic Gateway</h3>
-        <p>Expose a unified local proxy on <code>:8787</code> for IDE agents, CLI scripts, and SDK tooling using one key pool.</p>
+        <p>Expose a unified local proxy on <code>127.0.0.1:8787</code> for IDE agents, CLI scripts, and SDK tooling using one key pool.</p>
       </article>
+
       <article class="poly-land-card">
+        <div class="poly-land-card-meta">
+          <span class="poly-land-card-num">06.</span>
+          <span class="poly-land-card-tag">Interface</span>
+        </div>
         <h3>Zero-Clutter Dark &amp; Light UI</h3>
-        <p>Collapsible navigation, <code>Ctrl+K</code> Spotlight search, Markdown + syntax highlighting, and keyboard-first shortcuts.</p>
+        <p>Collapsible navigation, <code>Ctrl+K</code> spotlight search, Markdown and syntax highlighting, and keyboard-first shortcuts.</p>
       </article>
     </div>
   </section>
 
-  <!-- Authentication & Security Band -->
+  <!-- 04. Authentication & Security Section -->
   <section id="auth" class="poly-land-section">
     <div id="security" class="poly-land-auth-band">
       <div class="poly-land-auth-copy">
@@ -177,7 +209,7 @@
         </p>
         <div class="poly-land-security-pills">
           <span class="poly-hero-pill">Auth0 Google OIDC</span>
-          <span class="poly-hero-pill">PKCE / State Nonce</span>
+          <span class="poly-hero-pill">PKCE / State / Nonce</span>
           <span class="poly-hero-pill">ALLOWED_EMAILS Guard</span>
           <span class="poly-hero-pill">AES-256-GCM Vault</span>
           <span class="poly-hero-pill">Strict CSP Headers</span>
@@ -188,7 +220,7 @@
         <div class="poly-land-auth-status">
           {% if auth0_configured %}
           <strong>Auth0 Google OAuth is active</strong>
-          <span>Click below to sign in with your Google account via Auth0 Universal Login.</span>
+          <span>Click below to sign in with your Google account via Auth0 Universal Login, or open the Authentication page.</span>
           <a href="{{ url_for('auth.auth0_login') }}" class="btn-google-poly">
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -196,15 +228,17 @@
               <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
               <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
             </svg>
-            Continue with Google (Auth0)
+            <span>Continue with Google (Auth0)</span>
           </a>
+          <a href="{{ url_for('auth.login') }}" class="btn btn-secondary btn-block">Go to Authentication</a>
           {% elif google_configured %}
           <strong>Direct Google OAuth is active</strong>
-          <span>Sign in with your Google account or configure Auth0 in <code>.env</code>.</span>
+          <span>Sign in with your Google account or manage callback settings on the Authentication page.</span>
           <a href="{{ url_for('auth.google_login') }}" class="btn-google-poly">Continue with Google</a>
+          <a href="{{ url_for('auth.login') }}" class="btn btn-secondary btn-block">Go to Authentication</a>
           {% else %}
           <strong>Ready for Google Auth0 credentials</strong>
-          <span>Open the sign-in page to connect with your local PIN or view Auth0 callback setup.</span>
+          <span>Open the sign-in page to connect with your local PIN or a new OAuth callback setup.</span>
           <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-block">Go to Authentication</a>
           {% endif %}
         </div>
@@ -212,17 +246,36 @@
     </div>
   </section>
 
-  <!-- Footer -->
+  <!-- 05. Final Call To Action -->
+  <section class="poly-land-section poly-land-cta-section">
+    <div class="poly-land-cta-banner">
+      <div>
+        <h2>Your AI workspace starts here.</h2>
+        <p>Bring your models, projects, and workflows together with Poly.</p>
+      </div>
+      <div class="poly-land-cta-actions">
+        <a href="{{ url_for('auth.login') }}" class="btn btn-secondary">Sign in to Poly</a>
+        <a href="{{ url_for('chat_view') }}" class="btn btn-primary">Open workspace</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06. Footer -->
   <footer class="poly-land-footer">
     <div class="poly-land-footer-inner">
       <div class="poly-land-footer-brand">
+        <span class="poly-land-footer-glyph" aria-hidden="true">&#x25C8;</span>
         <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="20" height="20" class="poly-fox-logo">
-        <span>Poly &middot; Personal Intelligence Workspace</span>
+        <strong>Poly</strong>
+        <span>Personal Intelligence Workspace</span>
       </div>
       <div class="poly-land-footer-links">
         <a href="#features">Features</a>
         <a href="#auth">Auth0</a>
         <a href="{{ url_for('auth.login') }}">Sign in</a>
+      </div>
+      <div class="poly-land-footer-copy">
+        &copy; 2026 Poly. All rights reserved.
       </div>
     </div>
   </footer>

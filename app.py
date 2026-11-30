@@ -120,7 +120,7 @@ def enforce_csrf_and_origin_guards():
         if req_origin.lower() == "null":
             # Chromium/Edge may emit Origin: null on same-origin form POSTs (e.g. under strict privacy/no-referrer headers).
             # /auth/dev-login validates session-bound HMAC _csrf_token and loopback/PIN auth; still block cross-site and /api/* calls.
-            if request.path == "/auth/dev-login" and not request.is_json and sec_fetch_site in ("", "same-origin", "none"):
+            if request.path in ("/auth/dev-login", "/auth/login", "/auth/register") and not request.is_json and sec_fetch_site in ("", "same-origin", "none"):
                 return None
             logger.warning("Blocked 'null' Origin mutating request Host=%s", request.host)
             security.log_security_audit("origin_blocked", detail=f"{request.method} {request.path} origin=null")

@@ -173,9 +173,13 @@ def _safe_redirect(url: Optional[str], fallback: str) -> str:
 
 @auth_bp.route("/login")
 def login():
-    """Authentication page supporting Auth0 Google Sign-In, Google OAuth, and local PIN access."""
+    """Authentication page supporting Email/Password sign-in, local signup, Google Auth0, and local mode."""
     if get_current_user():
         return redirect(url_for("chat_view"))
+
+    req_mode = (request.args.get("mode") or "login").strip().lower()
+    if req_mode not in ("login", "register", "forgot"):
+        req_mode = "login"
 
     csrf_token = security.generate_csrf_token()
     auth0_configured = _auth0_configured()
@@ -184,6 +188,7 @@ def login():
 
     return render_template(
         "login.html",
+        auth_mode=req_mode,
         oauth_configured=oauth_configured,
         auth0_configured=auth0_configured,
         google_configured=google_configured,
@@ -193,6 +198,30 @@ def login():
         pin_required=db.has_app_pin(),
         csrf_token=csrf_token,
     )
+
+
+def _start_authenticated_session(
+    email: str,
+    name: str,
+    picture: str = "",
+    provider_label: str = "local",
+    remember: bool = True,
+) -> str:
+    """Rotate session, stamp user & global revocation epochs, and return safe next redirect."""
+    import time as _time
+    next_url = session.pop("next_url", None)
+    session.clear()
+    session["user"] = {"email": email, "name": name, "picture": picture}
+    session["_auth_provider"] = provider_label
+    session["_rotated"] = True
+    session["_epoch"] = db.get_session_epoch()
+    session["_user_epoch"] = db.get_user_session_epoch(email)
+    now_ts = int(_time.time())
+    session["_created_at"] = now_ts
+    session["_last_seen"] = now_ts
+    session.permanent = bool(remember)
+    security.generate_csrf_token()
+    return _safe_redirect(next_url, url_for("chat_view"))
 
 
 def _finalize_oauth_login(userinfo: Dict[str, Any], provider_label: str):
@@ -223,25 +252,120 @@ def _finalize_oauth_login(userinfo: Dict[str, Any], provider_label: str):
         flash("Access Denied: your account is not authorized for this Poly workspace.", "danger")
         return redirect(url_for("auth.login"))
 
-    next_url = session.pop("next_url", None)
-    session.clear()
-    session["user"] = {"email": email, "name": name, "picture": picture}
-    session["_auth_provider"] = provider_label
-    session["_rotated"] = True
-    session["_epoch"] = db.get_session_epoch()
-    session["_user_epoch"] = db.get_user_session_epoch(email)
-    import time as _time
-    now_ts = int(_time.time())
-    session["_created_at"] = now_ts
-    session["_last_seen"] = now_ts
-    session.permanent = True
+    target = _start_authenticated_session(
+        email=email,
+        name=name,
+        picture=picture,
+        provider_label=provider_label,
+        remember=True,
+    )
     security.clear_failed_logins(ip)
-    security.generate_csrf_token()
     security.log_security_audit("oauth_login_success", actor=email, detail=provider_label)
 
     logger.info("%s login success: %s from %s", provider_label, email, ip)
     flash(f"Welcome back, {name}!", "success")
-    return redirect(_safe_redirect(next_url, url_for("chat_view")))
+    return redirect(target)
+
+
+# ── Email + Password Local Auth ──────────────────────────────────────────────
+
+@auth_bp.route("/auth/login", methods=["POST"])
+@security.limiter.limit("12 per 5 minutes")
+def password_login():
+    """Authenticate an email + password local Poly account with brute-force and CSRF protection."""
+    if not security.validate_csrf_token():
+        flash("Session expired or invalid CSRF token. Please try again.", "danger")
+        return redirect(url_for("auth.login"))
+
+    ip = security.get_client_ip()
+    email = (request.form.get("email") or "").strip().lower()
+    password = request.form.get("password") or ""
+    remember = request.form.get("remember_me") in ("1", "on", "true", "yes")
+    email_bucket = f"login_email:{email or 'empty'}"
+
+    if security.is_login_blocked(ip) or security.is_login_blocked(email_bucket):
+        flash("Too many failed sign-in attempts. Please wait a few minutes and try again.", "danger")
+        return redirect(url_for("auth.login"))
+
+    if not email or not password:
+        flash("Please enter both your email address and password.", "danger")
+        return redirect(url_for("auth.login"))
+
+    if Config.ALLOWED_EMAILS and email not in Config.ALLOWED_EMAILS:
+        security.record_failed_login(ip)
+        security.record_failed_login(email_bucket)
+        security.log_security_audit("password_login_denied_allowlist", actor=email)
+        flash("Invalid email or password.", "danger")
+        return redirect(url_for("auth.login"))
+
+    verified = db.verify_local_user(email, password)
+    if not verified:
+        security.record_failed_login(ip)
+        security.record_failed_login(email_bucket)
+        security.log_security_audit("password_login_failed", actor=email or "unknown")
+        flash("Invalid email or password.", "danger")
+        return redirect(url_for("auth.login"))
+
+    target = _start_authenticated_session(
+        email=verified["email"],
+        name=verified["name"],
+        picture="",
+        provider_label="local",
+        remember=remember,
+    )
+    security.clear_failed_logins(ip)
+    security.clear_failed_logins(email_bucket)
+    security.log_security_audit("password_login_success", actor=verified["email"])
+    flash(f"Welcome back, {verified['name']}!", "success")
+    return redirect(target)
+
+
+@auth_bp.route("/auth/register", methods=["POST"])
+@security.limiter.limit("8 per 15 minutes")
+def register_local_account():
+    """Create a local email/password Poly account with strong scrypt hashing."""
+    if not security.validate_csrf_token():
+        flash("Session expired or invalid CSRF token. Please try again.", "danger")
+        return redirect(url_for("auth.login", mode="register"))
+
+    ip = security.get_client_ip()
+    if security.is_login_blocked(ip):
+        flash("Too many registration attempts. Please try again later.", "danger")
+        return redirect(url_for("auth.login", mode="register"))
+
+    name = (request.form.get("name") or "").strip()
+    email = (request.form.get("email") or "").strip().lower()
+    password = request.form.get("password") or ""
+    confirm = request.form.get("confirm_password") or ""
+
+    if password != confirm:
+        flash("Passwords do not match.", "danger")
+        return redirect(url_for("auth.login", mode="register"))
+
+    if Config.ALLOWED_EMAILS and email not in Config.ALLOWED_EMAILS:
+        security.record_failed_login(ip)
+        security.log_security_audit("register_denied_allowlist", actor=email)
+        flash("Registration is restricted or unable to create account with that email.", "danger")
+        return redirect(url_for("auth.login", mode="register"))
+
+    try:
+        created = db.create_local_user(email=email, password=password, name=name)
+    except ValueError as ve:
+        security.record_failed_login(ip)
+        flash(str(ve), "danger")
+        return redirect(url_for("auth.login", mode="register"))
+
+    target = _start_authenticated_session(
+        email=created["email"],
+        name=created["name"],
+        picture="",
+        provider_label="local",
+        remember=True,
+    )
+    security.clear_failed_logins(ip)
+    security.log_security_audit("local_account_registered", actor=created["email"])
+    flash(f"Welcome to Poly, {created['name']}!", "success")
+    return redirect(target)
 
 
 # ── Auth0 (Google OAuth & Universal Login) ───────────────────────────────────
@@ -424,25 +548,16 @@ def dev_login():
     workspace_email = Config.ALLOWED_EMAILS[0] if Config.ALLOWED_EMAILS else os.getenv("POLY_WORKSPACE_EMAIL", "workspace@poly.local").strip()
     workspace_name = os.getenv("POLY_WORKSPACE_NAME", "Poly Workspace").strip() or "Poly Workspace"
 
-    # Regenerate session to prevent session fixation
-    session.clear()
-    session["user"] = {
-        "email": workspace_email,
-        "name": workspace_name,
-        "picture": "",
-    }
-    session["_rotated"] = True
-    session["_epoch"] = db.get_session_epoch()
-    session["_user_epoch"] = db.get_user_session_epoch(workspace_email)
-    import time as _time
-    now_ts = int(_time.time())
-    session["_created_at"] = now_ts
-    session["_last_seen"] = now_ts
-    session.permanent = True
+    target = _start_authenticated_session(
+        email=workspace_email,
+        name=workspace_name,
+        picture="",
+        provider_label="dev",
+        remember=True,
+    )
     security.clear_failed_logins(ip)
-    security.generate_csrf_token()   # issue fresh CSRF token
     security.log_security_audit("workspace_login_success", actor=workspace_email)
 
     logger.info("Workspace login success from %s as %s", ip, workspace_email)
     flash("Signed in to Poly workspace.", "info")
-    return redirect(url_for("chat_view"))
+    return redirect(target)

@@ -12,8 +12,13 @@
       {{ error_message }}
     </p>
     <div class="poly-center-gap-10">
+      {% if current_user %}
       <a href="{{ url_for('chat_view') }}" class="btn btn-primary">&larr; Back to Chat</a>
       <a href="{{ url_for('settings_view') }}" class="btn btn-secondary">Settings</a>
+      {% else %}
+      <a href="{{ url_for('index') }}" class="btn btn-primary">&larr; Back to Home</a>
+      <a href="{{ url_for('auth.login') }}" class="btn btn-secondary">Sign in</a>
+      {% endif %}
     </div>
   </div>
 </main>
