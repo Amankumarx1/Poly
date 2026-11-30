@@ -1,35 +1,24 @@
 <!-- 06. Asymmetrical Split-Screen Hero Section -->
 <section class="poly-land-hero-stage" aria-label="Poly introduction">
-  <!-- Decorative orange orbital arcs, subtle glass planes & ambient particles behind content -->
   <div class="poly-land-decor" aria-hidden="true">
     <div class="poly-land-ambient-top"></div>
     <div class="poly-land-orb poly-land-orb-left"></div>
     <div class="poly-land-orb poly-land-orb-right"></div>
-    <div class="poly-land-glass-shard poly-land-shard-1"></div>
-    <div class="poly-land-glass-shard poly-land-shard-2"></div>
-    <svg class="poly-land-ribbon-svg poly-land-ribbon-left" viewBox="0 0 360 360" fill="none">
+    <svg class="poly-land-arc-svg" viewBox="0 0 1440 720" fill="none" preserveAspectRatio="xMidYMid slice">
+      <path d="M-120 620 C 260 410, 580 540, 1540 120" stroke="url(#polyArcGrad)" stroke-width="1.2"/>
+      <path d="M-80 180 C 380 40, 920 260, 1520 520" stroke="url(#polyArcGradSoft)" stroke-width="1"/>
       <defs>
-        <linearGradient id="polyRibbonLeft" x1="0" y1="0" x2="360" y2="360" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#FF8248" stop-opacity="0.58"/>
-          <stop offset="65%" stop-color="#FF985F" stop-opacity="0.18"/>
-          <stop offset="100%" stop-color="#FF8248" stop-opacity="0"/>
+        <linearGradient id="polyArcGrad" x1="0" y1="620" x2="1440" y2="120" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#FF8248" stop-opacity="0"/>
+          <stop offset="45%" stop-color="#FF8248" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="#FF985F" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="polyArcGradSoft" x1="0" y1="180" x2="1440" y2="520" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+          <stop offset="50%" stop-color="#FF8248" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
         </linearGradient>
       </defs>
-      <path d="M-40 270 C 60 150, 175 310, 290 120" stroke="url(#polyRibbonLeft)" stroke-width="26" stroke-linecap="round"/>
-      <circle cx="242" cy="186" r="3" fill="#FF8248" fill-opacity="0.65"/>
-      <circle cx="96" cy="218" r="2" fill="#FF985F" fill-opacity="0.5"/>
-    </svg>
-    <svg class="poly-land-ribbon-svg poly-land-ribbon-right" viewBox="0 0 420 380" fill="none">
-      <defs>
-        <linearGradient id="polyRibbonRight" x1="380" y1="20" x2="40" y2="340" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#FF985F" stop-opacity="0.55"/>
-          <stop offset="60%" stop-color="#FF8248" stop-opacity="0.20"/>
-          <stop offset="100%" stop-color="#FF8248" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <path d="M400 40 C 260 40, 320 220, 140 250" stroke="url(#polyRibbonRight)" stroke-width="24" stroke-linecap="round"/>
-      <circle cx="292" cy="112" r="3.5" fill="#FF8248" fill-opacity="0.7"/>
-      <circle cx="195" cy="224" r="2.5" fill="#FF985F" fill-opacity="0.5"/>
     </svg>
   </div>
 

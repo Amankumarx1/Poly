@@ -1,25 +1,24 @@
 {% macro feature_card(num, title, description, icon_type) %}
 <article class="poly-land-card">
   <div class="poly-land-card-head">
-    <div class="poly-land-card-icon" aria-hidden="true">
+    <span class="poly-land-card-num">{{ num }}</span>
+    <span class="poly-land-card-icon" aria-hidden="true">
       {% if icon_type == 'route' %}
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line></svg>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line></svg>
       {% elif icon_type == 'pool' %}
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
       {% elif icon_type == 'compare' %}
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="8" height="16" rx="2"></rect><rect x="13" y="4" width="8" height="16" rx="2"></rect></svg>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="8" height="16" rx="2"></rect><rect x="13" y="4" width="8" height="16" rx="2"></rect></svg>
       {% elif icon_type == 'projects' %}
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
       {% elif icon_type == 'gateway' %}
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
       {% else %}
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
       {% endif %}
-    </div>
-    <span class="poly-land-card-arrow" aria-hidden="true">&nearr;</span>
+    </span>
   </div>
 
-  <div class="poly-land-card-eyebrow">CARD {{ num }} &mdash; {{ title }}</div>
   <h3>{{ title }}</h3>
   <p>{{ description }}</p>
 </article>
@@ -34,11 +33,11 @@
   </div>
 
   <div class="poly-land-feature-grid">
-    {{ feature_card('01', 'Auto-Routing & Slash Intents', 'Use /code, /web, /qa, or automatic intent detection to send every prompt to the appropriate model.', 'route') }}
-    {{ feature_card('02', '5-Hour Pool & Extension Sync', 'Manage connected Claude accounts with health cooldowns, quota management, and Chrome extension synchronization.', 'pool') }}
-    {{ feature_card('03', 'Side-by-Side Comparison', 'Test prompts across supported model providers and compare their responses simultaneously.', 'compare') }}
-    {{ feature_card('04', 'Projects & FTS5 Knowledge', 'Organize chats with custom instructions, reusable prompts, and full-text indexed reference material scoped per project.', 'projects') }}
-    {{ feature_card('05', 'OpenAI & Anthropic Gateway', 'Expose a unified local proxy on 127.0.0.1:8787 for compatible IDE agents, CLI scripts, and SDK tooling.', 'gateway') }}
-    {{ feature_card('06', 'Privacy & Zero-Clutter UI', 'Collapsible navigation, keyboard shortcuts, secure local storage, Markdown, and syntax highlighting.', 'privacy') }}
+    {{ feature_card('01', 'Auto-Routing & Slash Intents', 'Use /code, /web, /qa, or automatic intent detection to send every prompt to the right model.', 'route') }}
+    {{ feature_card('02', '5-Hour Pool & Extension Sync', 'Manage connected Claude accounts with cooldown tracking, quota windows, and Chrome extension sync.', 'pool') }}
+    {{ feature_card('03', 'Side-by-Side Comparison', 'Test prompts across supported providers and compare responses simultaneously.', 'compare') }}
+    {{ feature_card('04', 'Projects & FTS5 Knowledge', 'Organize chats with custom instructions, reusable prompts, and full-text indexed reference files.', 'projects') }}
+    {{ feature_card('05', 'OpenAI & Anthropic Gateway', 'Expose a unified local proxy on 127.0.0.1:8787 for compatible IDE agents, CLI scripts, and SDKs.', 'gateway') }}
+    {{ feature_card('06', 'Privacy & Zero-Clutter UI', 'Collapsible navigation, keyboard shortcuts, encrypted local storage, Markdown, and syntax highlighting.', 'privacy') }}
   </div>
 </section>
