@@ -12,7 +12,7 @@
     nonce="{{ csp_nonce }}">try { var t = localStorage.getItem('claude_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); if (localStorage.getItem('poly_sidebar_collapsed') === '1' && window.innerWidth > 860) document.documentElement.classList.add('poly-sidebar-collapsed'); } catch (_) { }</script>
 
   <!-- Poly Workspace Design System Stylesheet -->
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=poly19">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=poly20">
 
   <!-- Highlight.js for Syntax Highlighting (Local Vendor Bundle) -->
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/github-dark.min.css') }}" id="hljs-theme"

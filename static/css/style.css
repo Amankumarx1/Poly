@@ -51,9 +51,11 @@
   --text-secondary: #c7cbd3;
   --text-muted: #a0a5af;
   --text-dim: #8c93a3;
+  --text-tertiary: #747b86;
 
   --accent-color: #ff8248;
   --accent-hover: #ff6e2d;
+  --land-orange-hover: #ff985f;
   --accent-subtle: rgba(255, 130, 72, 0.13);
   --accent-border: rgba(255, 130, 72, 0.35);
   --linux-green: #4ade80;
@@ -109,9 +111,11 @@
   --text-secondary: #374151;
   --text-muted: #525866;
   --text-dim: #666d7a;
+  --text-tertiary: #646b77;
 
   --accent-color: #c2410c;
   --accent-hover: #9a3412;
+  --land-orange-hover: #ea580c;
   --accent-subtle: rgba(194, 65, 12, 0.10);
   --accent-border: rgba(194, 65, 12, 0.38);
   --linux-green: #15803d;
@@ -3893,7 +3897,7 @@ html.poly-sidebar-animating .poly-sidebar {
 }
 
 /* ==========================================================================
-   Poly Landing Page & Google / Auth0 Authentication Styles
+   Poly Landing Page Design System (Studio Glassmorphism + Obsidian Charcoal)
    ========================================================================== */
 
 .poly-landing-page {
@@ -3912,66 +3916,99 @@ html.poly-sidebar-animating .poly-sidebar {
   position: sticky;
   top: 0;
   z-index: var(--z-topbar);
-  background-color: var(--topbar-glass);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--border-subtle);
+  background-color: rgba(11, 12, 15, 0.72);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background-color var(--transition-normal), border-color var(--transition-normal);
+}
+
+.poly-land-nav.is-scrolled {
+  background-color: rgba(11, 12, 15, 0.90);
+  border-bottom-color: var(--border-subtle);
+}
+
+[data-theme="light"] .poly-land-nav {
+  background-color: rgba(246, 247, 249, 0.78);
+  border-bottom-color: rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="light"] .poly-land-nav.is-scrolled {
+  background-color: rgba(246, 247, 249, 0.94);
+  border-bottom-color: var(--border-color);
 }
 
 .poly-land-nav-inner,
 .poly-land-hero,
+.poly-land-cap-wrap,
 .poly-land-section,
 .poly-land-footer-inner {
   width: 100%;
-  max-width: 1180px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding-left: 28px;
-  padding-right: 28px;
+  padding-left: 32px;
+  padding-right: 32px;
 }
 
 .poly-land-nav-inner {
-  height: 68px;
+  height: 72px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 18px;
 }
 
 .poly-land-brand {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
   text-decoration: none;
 }
 
-.poly-land-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 9px;
-  border-radius: var(--radius-full);
-  background-color: var(--accent-subtle);
-  border: 1px solid var(--accent-border);
-  color: var(--accent-color);
+.poly-land-wordmark {
+  line-height: 1;
 }
 
 .poly-land-links {
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 28px;
 }
 
 .poly-land-links a {
+  position: relative;
   font-size: 13.5px;
   font-weight: 500;
   color: var(--text-muted);
   text-decoration: none;
+  padding: 6px 2px;
   transition: color var(--transition-fast);
 }
 
-.poly-land-links a:hover {
+.poly-land-links a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--accent-color);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 0.2s var(--ease-out-expo);
+}
+
+.poly-land-links a:hover,
+.poly-land-links a.is-active {
   color: var(--text-primary);
+}
+
+.poly-land-links a.is-active::after {
+  transform: scaleX(1);
 }
 
 .poly-land-nav-actions {
@@ -3986,82 +4023,216 @@ html.poly-sidebar-animating .poly-sidebar {
   white-space: nowrap;
 }
 
-/* First Screen Hero Stage (Atmospheric Warm Orange-Charcoal Palette) */
+.poly-land-hamburger {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.poly-land-mobile-menu {
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-secondary);
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.poly-land-mobile-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.poly-land-mobile-links a {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.poly-land-mobile-links a:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.poly-land-mobile-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.poly-land-mobile-actions a {
+  flex: 1;
+  text-decoration: none;
+}
+
+/* 06. Hero Section — Asymmetrical Split-Screen Studio Stage */
 .poly-land-hero-stage {
   position: relative;
   overflow: hidden;
-  padding-top: 34px;
+  min-height: calc(100dvh - 72px);
+  display: flex;
+  align-items: center;
+  padding-top: 38px;
   padding-bottom: 52px;
-  background:
-    radial-gradient(ellipse 85% 65% at 24% -5%, rgba(255, 130, 72, 0.28), transparent 62%),
-    radial-gradient(ellipse 65% 55% at 78% 12%, rgba(255, 110, 45, 0.16), transparent 60%),
-    linear-gradient(180deg, rgba(255, 130, 72, 0.09) 0%, var(--bg-canvas) 82%);
 }
 
-[data-theme="light"] .poly-land-hero-stage {
-  background:
-    radial-gradient(ellipse 85% 65% at 24% -5%, rgba(255, 130, 72, 0.22), transparent 62%),
-    radial-gradient(ellipse 65% 55% at 78% 12%, rgba(194, 65, 12, 0.10), transparent 60%),
-    linear-gradient(180deg, rgba(255, 130, 72, 0.08) 0%, var(--bg-canvas) 85%);
-}
-
-.poly-land-ambient-orb {
+.poly-land-decor {
   position: absolute;
+  inset: 0;
+  z-index: 1;
   pointer-events: none;
+  overflow: hidden;
+}
+
+.poly-land-ambient-top {
+  position: absolute;
+  inset: -12% -10% auto;
+  height: 78%;
+  background:
+    radial-gradient(ellipse 64% 58% at 24% 8%, rgba(255, 130, 72, 0.24), transparent 64%),
+    radial-gradient(ellipse 52% 50% at 76% 18%, rgba(255, 152, 95, 0.14), transparent 62%);
+}
+
+[data-theme="light"] .poly-land-ambient-top {
+  background:
+    radial-gradient(ellipse 64% 58% at 24% 8%, rgba(255, 130, 72, 0.20), transparent 64%),
+    radial-gradient(ellipse 52% 50% at 76% 18%, rgba(194, 65, 12, 0.10), transparent 62%);
+}
+
+.poly-land-orb {
+  position: absolute;
   border-radius: 50%;
-  filter: blur(42px);
-  opacity: 0.48;
+  filter: blur(52px);
 }
 
 .poly-land-orb-left {
-  width: 240px;
-  height: 240px;
-  left: -80px;
-  bottom: 24px;
-  background: radial-gradient(circle, rgba(255, 130, 72, 0.42), transparent 70%);
+  width: 280px;
+  height: 280px;
+  left: -90px;
+  bottom: 40px;
+  background: radial-gradient(circle, rgba(255, 130, 72, 0.28), transparent 72%);
+  animation: polyLandFloatSlow 16s ease-in-out infinite alternate;
 }
 
 .poly-land-orb-right {
-  width: 280px;
-  height: 280px;
-  right: -70px;
+  width: 340px;
+  height: 340px;
+  right: -90px;
   top: -40px;
-  background: radial-gradient(circle, rgba(255, 110, 45, 0.36), transparent 70%);
+  background: radial-gradient(circle, rgba(255, 152, 95, 0.22), transparent 72%);
+  animation: polyLandFloatSlow 20s ease-in-out infinite alternate-reverse;
+}
+
+.poly-land-glass-shard {
+  position: absolute;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(8px);
+}
+
+.poly-land-shard-1 {
+  width: 92px;
+  height: 92px;
+  top: 14%;
+  left: 44%;
+  border-radius: 22px 44px 22px 22px;
+  transform: rotate(18deg);
+  animation: polyLandFloatSlow 18s ease-in-out infinite alternate;
+}
+
+.poly-land-shard-2 {
+  width: 68px;
+  height: 68px;
+  bottom: 12%;
+  right: 8%;
+  border-radius: 50% 24px 50% 24px;
+  border-color: rgba(255, 130, 72, 0.24);
+  transform: rotate(-14deg);
+  animation: polyLandFloatSlow 15s ease-in-out infinite alternate-reverse;
+}
+
+.poly-land-ribbon-svg {
+  position: absolute;
+  width: 360px;
+  height: 360px;
+  opacity: 0.9;
+}
+
+.poly-land-ribbon-left {
+  left: -80px;
+  bottom: -40px;
+  animation: polyLandFloatSlow 22s ease-in-out infinite alternate;
+}
+
+.poly-land-ribbon-right {
+  right: -70px;
+  top: -50px;
+  animation: polyLandFloatSlow 24s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes polyLandFloatSlow {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  100% { transform: translate3d(10px, -14px, 0) rotate(4deg); }
 }
 
 .poly-land-hero {
   position: relative;
   z-index: 2;
+  animation: polyLandHeroIn 0.65s var(--ease-out-expo) both;
+}
+
+@keyframes polyLandHeroIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .poly-land-hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 22px;
+  grid-template-columns: minmax(0, 0.455fr) minmax(0, 0.545fr);
+  gap: 28px;
   align-items: stretch;
 }
 
-/* Left Swept-Bevel Frosted Glass Card */
+/* Left Side — Translucent Asymmetrical Glass Hero Panel */
 .poly-land-glass-card {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 40px 44px 36px 38px;
-  border-radius: 28px 132px 28px 28px;
-  background: linear-gradient(155deg, rgba(255, 130, 72, 0.14) 0%, rgba(22, 25, 30, 0.72) 55%, rgba(11, 12, 15, 0.88) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 44px 42px 40px 38px;
+  border-radius: 28px 108px 28px 28px;
+  background:
+    linear-gradient(155deg, rgba(255, 130, 72, 0.11) 0%, rgba(255, 255, 255, 0.045) 45%, rgba(16, 18, 22, 0.72) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(22px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 24px 54px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 20px 56px rgba(0, 0, 0, 0.48),
+    0 0 42px rgba(255, 130, 72, 0.08);
 }
 
 [data-theme="light"] .poly-land-glass-card {
-  background: linear-gradient(155deg, rgba(255, 130, 72, 0.14) 0%, rgba(255, 255, 255, 0.88) 56%, rgba(255, 255, 255, 0.96) 100%);
-  border: 1px solid rgba(194, 65, 12, 0.22);
+  background:
+    linear-gradient(155deg, rgba(255, 130, 72, 0.12) 0%, rgba(255, 255, 255, 0.86) 52%, rgba(255, 255, 255, 0.96) 100%);
+  border-color: rgba(194, 65, 12, 0.22);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
     var(--shadow-lg);
 }
 
@@ -4069,27 +4240,28 @@ html.poly-sidebar-animating .poly-sidebar {
   display: inline-block;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
   color: var(--accent-color);
-  margin-bottom: 14px;
-  padding-right: 40px;
+  margin-bottom: 16px;
+  padding-right: 36px;
 }
 
 .poly-land-glass-card h1 {
-  font-size: clamp(36px, 4.6vw, 54px);
+  font-size: clamp(42px, 4.7vw, 72px);
   font-weight: 700;
-  letter-spacing: -0.035em;
-  line-height: 1.04;
-  margin-bottom: 18px;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  margin-bottom: 20px;
   color: var(--text-primary);
 }
 
 .poly-land-lead {
-  font-size: 15px;
+  font-size: clamp(14.5px, 1.15vw, 16px);
   line-height: 1.65;
-  color: var(--text-secondary);
-  max-width: 500px;
-  margin-bottom: 26px;
+  color: var(--text-muted);
+  max-width: 46ch;
+  margin-bottom: 30px;
 }
 
 .poly-land-hero-actions {
@@ -4097,107 +4269,123 @@ html.poly-sidebar-animating .poly-sidebar {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 }
 
 .poly-land-primary-btn,
 .poly-land-secondary-btn {
-  width: auto;
-  min-width: 162px;
-  height: 42px;
-  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 22px;
+  font-size: 14px;
+  font-weight: 600;
   text-decoration: none;
 }
 
-.poly-land-meta-strip {
+.poly-land-primary-btn:hover {
+  background-color: var(--land-orange-hover);
+}
+
+.poly-btn-arrow {
+  transition: transform var(--transition-fast);
+}
+
+.poly-land-primary-btn:hover .poly-btn-arrow {
+  transform: translateX(3px);
+}
+
+.poly-land-provider-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: var(--text-muted);
-}
-
-.poly-land-trust-chip {
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
 }
 
 .poly-land-dot {
   color: var(--border-color);
 }
 
-/* Right Showcase Surface + Elevated Perspective Preview */
+/* Right Side — Product Visual Showcase Container */
 .poly-land-showcase-card {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px;
+  padding: 26px;
   border-radius: 28px;
-  border: 1px solid var(--border-color);
   background-color: var(--bg-surface);
   background-image:
-    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    radial-gradient(circle at 80% 15%, rgba(255, 130, 72, 0.14), transparent 55%);
-  background-size: 12px 12px, 100% 100%;
-  box-shadow: var(--shadow-lg);
+    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    radial-gradient(circle at 75% 20%, rgba(255, 130, 72, 0.14), transparent 58%);
+  background-size: 14px 14px, 100% 100%;
+  border: 1px solid var(--border-color);
+  box-shadow:
+    inset 0 1px 0 var(--specular-top),
+    0 24px 56px rgba(0, 0, 0, 0.52);
   overflow: hidden;
 }
 
 [data-theme="light"] .poly-land-showcase-card {
   background-image:
-    radial-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px),
-    radial-gradient(circle at 80% 15%, rgba(255, 130, 72, 0.14), transparent 55%);
+    radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+    radial-gradient(circle at 75% 20%, rgba(255, 130, 72, 0.14), transparent 58%);
+  box-shadow: var(--shadow-lg);
 }
 
-.poly-land-device-frame {
+.poly-land-showcase-glow {
+  position: absolute;
+  width: 320px;
+  height: 320px;
+  right: -60px;
+  bottom: -80px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 130, 72, 0.22), transparent 70%);
+  pointer-events: none;
+}
+
+.poly-land-shot-frame {
+  position: relative;
+  z-index: 2;
   width: 100%;
-  background-color: var(--bg-canvas);
-  border: 1px solid var(--border-color);
-  border-radius: 18px;
-  padding: 18px;
+  margin: 0;
+  background-color: var(--bg-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  overflow: hidden;
   box-shadow:
-    0 22px 46px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(255, 130, 72, 0.14);
-  transform: perspective(1100px) rotateY(-4deg) rotateX(2deg) rotateZ(-1deg);
-  transition: transform 0.35s var(--ease-out-expo), box-shadow 0.35s var(--ease-out-expo);
+    0 24px 48px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(255, 130, 72, 0.16);
+  transform: perspective(1200px) rotateY(-4deg) rotateX(2deg) rotateZ(-0.7deg);
+  transition: transform 0.45s var(--ease-out-expo), box-shadow 0.45s var(--ease-out-expo);
 }
 
-[data-theme="light"] .poly-land-device-frame {
-  background-color: var(--bg-surface);
-  box-shadow:
-    0 18px 40px rgba(15, 23, 42, 0.16),
-    0 0 0 1px rgba(194, 65, 12, 0.15);
+.poly-land-showcase-card:hover .poly-land-shot-frame {
+  transform: perspective(1200px) rotateY(0deg) rotateX(0deg) rotateZ(0deg);
 }
 
-.poly-land-showcase-card:hover .poly-land-device-frame {
-  transform: perspective(1100px) rotateY(0deg) rotateX(0deg) rotateZ(0deg);
-}
-
-.poly-land-preview-head {
+.poly-land-shot-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 12px;
-}
-
-.poly-land-preview-brand {
-  display: inline-flex;
-  align-items: center;
   gap: 10px;
+  padding: 10px 14px;
+  background-color: var(--bg-raised);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.poly-land-window-dots {
+.poly-land-shot-dots {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
-.poly-land-window-dots i {
+.poly-land-shot-dots i {
   display: block;
   width: 7px;
   height: 7px;
@@ -4205,265 +4393,374 @@ html.poly-sidebar-animating .poly-sidebar {
   background-color: var(--border-color);
 }
 
-.poly-land-window-dots i:first-child {
+.poly-land-shot-dots i:first-child {
   background-color: var(--accent-color);
 }
 
-.poly-land-preview-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.poly-land-status-pill {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 9px;
-  border-radius: var(--radius-full);
-  background-color: var(--success-bg);
-  color: var(--success);
-}
-
-.poly-land-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
-.poly-land-router-table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0 7px;
-}
-
-.poly-land-router-table th {
-  text-align: left;
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
-  padding: 0 10px 4px;
-}
-
-.poly-land-router-table th.poly-col-right,
-.poly-land-router-table td.poly-col-right {
-  text-align: right;
-}
-
-.poly-land-router-table tbody tr {
-  background-color: var(--bg-raised);
-}
-
-.poly-land-router-table td {
-  padding: 10px 10px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.poly-land-router-table td:first-child {
-  border-left: 1px solid var(--border-subtle);
-  border-top-left-radius: var(--radius-sm);
-  border-bottom-left-radius: var(--radius-sm);
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-
-.poly-land-router-table td:last-child {
-  border-right: 1px solid var(--border-subtle);
-  border-top-right-radius: var(--radius-sm);
-  border-bottom-right-radius: var(--radius-sm);
-  white-space: nowrap;
-}
-
-.poly-land-router-table code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--accent-color);
-  font-weight: 600;
-}
-
-.poly-land-tag {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: var(--radius-full);
-  background-color: var(--bg-hover);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-color);
-}
-
-.poly-land-tag-claude {
-  background-color: var(--accent-subtle);
-  border-color: var(--accent-border);
-  color: var(--accent-color);
-}
-
-.poly-land-tag-gemini {
-  background-color: var(--info-bg);
-  border-color: transparent;
-  color: var(--info);
-}
-
-.poly-land-tag-groq {
-  background-color: var(--success-bg);
-  border-color: transparent;
-  color: var(--success);
-}
-
-.poly-land-preview-foot {
-  margin-top: 10px;
-  padding-top: 11px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  flex-wrap: wrap;
+.poly-land-shot-title {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 7px;
   font-size: 11.5px;
-  color: var(--text-dim);
-}
-
-.poly-land-foot-badges {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.poly-land-gateway-addr {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.poly-land-gw-label {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-dim);
-}
-
-.poly-land-gateway-addr code {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-primary);
-  background-color: var(--bg-raised);
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--border-subtle);
-}
-
-/* 03. Features Section */
-.poly-land-section {
-  padding-top: 48px;
-  padding-bottom: 48px;
-}
-
-.poly-land-section-head {
-  max-width: 640px;
-  margin-bottom: 28px;
-}
-
-.poly-land-section-head h2 {
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  margin-bottom: 8px;
-}
-
-.poly-land-section-head p {
-  font-size: 14px;
+  font-weight: 500;
   color: var(--text-muted);
-  line-height: 1.6;
 }
 
-.poly-land-feature-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.poly-land-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 22px;
-  transition: border-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.poly-land-card:hover {
-  border-color: var(--accent-border);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
-}
-
-.poly-land-card-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.poly-land-card-num {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--accent-color);
-}
-
-.poly-land-card-tag {
-  font-size: 11px;
+.poly-land-shot-pill {
+  font-size: 10.5px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: var(--radius-full);
-  background-color: var(--bg-raised);
-  border: 1px solid var(--border-subtle);
+  background-color: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-color);
+}
+
+.poly-land-shot-viewport {
+  background-color: #0b0c0f;
+}
+
+.poly-land-shot-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1360 / 860;
+  object-fit: cover;
+  object-position: top left;
+}
+
+/* 07. Capabilities Strip */
+.poly-land-cap-wrap {
+  padding-top: 8px;
+  padding-bottom: 24px;
+}
+
+.poly-land-cap-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(14px);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+[data-theme="light"] .poly-land-cap-strip {
+  background: var(--bg-surface);
+  border-color: var(--border-color);
+}
+
+.poly-land-cap-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 22px;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.poly-land-cap-item:last-child {
+  border-right: none;
+}
+
+.poly-land-cap-icon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--accent-subtle);
+  color: var(--accent-color);
+  border: 1px solid var(--accent-border);
+}
+
+.poly-land-cap-item h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.poly-land-cap-item p {
+  font-size: 12.5px;
+  line-height: 1.45;
   color: var(--text-muted);
 }
 
+/* Shared Section Spacing & Scroll Reveal */
+.poly-land-section {
+  padding-top: 64px;
+  padding-bottom: 44px;
+  scroll-margin-top: 84px;
+}
+
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.55s var(--ease-out-expo), transform 0.55s var(--ease-out-expo);
+}
+
+[data-reveal].is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.poly-land-section-head {
+  max-width: 660px;
+  margin-bottom: 34px;
+}
+
+.poly-land-head-center {
+  max-width: 680px;
+}
+
+.poly-land-section-head h2 {
+  font-size: clamp(28px, 3.2vw, 40px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin-bottom: 10px;
+  color: var(--text-primary);
+}
+
+.poly-land-section-head p {
+  font-size: clamp(14px, 1.1vw, 15.5px);
+  color: var(--text-muted);
+  line-height: 1.62;
+}
+
+/* 08. Features Grid (3x2 Cards) */
+.poly-land-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.poly-land-card {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  min-height: 210px;
+  transition: transform 0.24s var(--ease-out-expo), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.poly-land-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-md);
+}
+
+.poly-land-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.poly-land-card-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-color);
+}
+
+.poly-land-card-arrow {
+  font-size: 14px;
+  color: var(--text-tertiary);
+  transition: transform var(--transition-fast), color var(--transition-fast);
+}
+
+.poly-land-card:hover .poly-land-card-arrow {
+  color: var(--accent-color);
+  transform: translate(2px, -2px);
+}
+
+.poly-land-card-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin-bottom: 6px;
+}
+
 .poly-land-card h3 {
-  font-size: 15.5px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .poly-land-card p {
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.6;
   color: var(--text-muted);
 }
 
-/* 04. Authentication & Security Band */
+/* 09. How Poly Works */
+.poly-land-steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.poly-land-steps-line {
+  position: absolute;
+  top: 40px;
+  left: 16%;
+  right: 16%;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 130, 72, 0.15), rgba(255, 130, 72, 0.72), rgba(255, 130, 72, 0.15));
+  z-index: 0;
+}
+
+.poly-land-step-card {
+  position: relative;
+  z-index: 1;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+}
+
+.poly-land-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.poly-land-step-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-color);
+  background-color: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-full);
+  padding: 3px 10px;
+}
+
+.poly-land-step-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-raised);
+  border: 1px solid var(--border-color);
+  color: var(--accent-color);
+}
+
+.poly-land-step-card h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.poly-land-step-card p {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+/* 10. Model Ecosystem */
+.poly-land-ecosystem-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.poly-land-provider-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(12px);
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+[data-theme="light"] .poly-land-provider-tile {
+  background: var(--bg-surface);
+  border-color: var(--border-color);
+}
+
+.poly-land-provider-tile:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+}
+
+.poly-land-provider-mark {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-raised);
+  border: 1px solid var(--border-color);
+  color: var(--accent-color);
+}
+
+.poly-land-provider-tile strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.poly-land-provider-tile span {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* 11. Authentication & Security */
 .poly-land-auth-band {
   background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-raised) 100%);
   border: 1px solid var(--border-color);
-  border-radius: 24px;
-  padding: 32px 34px;
+  border-radius: 26px;
+  padding: 36px 38px;
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
-  gap: 30px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+  gap: 32px;
   align-items: center;
   box-shadow: var(--shadow-md);
 }
 
 .poly-land-auth-copy h2 {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-bottom: 10px;
+  font-size: clamp(26px, 2.8vw, 34px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin-bottom: 12px;
 }
 
 .poly-land-auth-copy p {
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.65;
   color: var(--text-muted);
-  margin-bottom: 18px;
+  margin-bottom: 20px;
+  max-width: 54ch;
 }
 
 .poly-land-security-pills {
@@ -4473,70 +4770,98 @@ html.poly-sidebar-animating .poly-sidebar {
 }
 
 .poly-land-auth-status {
-  background-color: var(--bg-canvas);
-  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--radius-lg);
-  padding: 22px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 [data-theme="light"] .poly-land-auth-status {
   background-color: var(--bg-surface);
+  border-color: var(--border-color);
 }
 
-.poly-land-auth-status strong {
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--text-primary);
+.poly-land-auth-sub-eyebrow {
+  margin-bottom: 0;
 }
 
-.poly-land-auth-status span {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-muted);
-  margin-bottom: 4px;
+.poly-land-auth-panel-copy {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
 }
 
 .poly-land-auth-status a {
   text-decoration: none;
 }
 
-/* 05. Final Call To Action */
+/* 12. Final Call To Action */
 .poly-land-cta-section {
-  padding-top: 12px;
-  padding-bottom: 52px;
+  padding-top: 24px;
+  padding-bottom: 68px;
 }
 
 .poly-land-cta-banner {
-  background: linear-gradient(135deg, var(--accent-subtle) 0%, var(--bg-surface) 70%);
+  position: relative;
+  background:
+    radial-gradient(circle at 12% 50%, rgba(255, 130, 72, 0.18), transparent 52%),
+    rgba(255, 255, 255, 0.04);
   border: 1px solid var(--accent-border);
-  border-radius: 22px;
-  padding: 28px 32px;
+  backdrop-filter: blur(18px);
+  border-radius: 26px;
+  padding: 36px 38px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
   flex-wrap: wrap;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42), 0 0 44px rgba(255, 130, 72, 0.10);
+}
+
+[data-theme="light"] .poly-land-cta-banner {
+  background:
+    radial-gradient(circle at 12% 50%, rgba(255, 130, 72, 0.14), transparent 52%),
+    var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.poly-land-cta-content {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.poly-land-cta-brand {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .poly-land-cta-banner h2 {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: clamp(24px, 2.5vw, 32px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
   margin-bottom: 6px;
 }
 
 .poly-land-cta-banner p {
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text-muted);
 }
 
 .poly-land-cta-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -4544,57 +4869,86 @@ html.poly-sidebar-animating .poly-sidebar {
   text-decoration: none;
 }
 
-/* 06. Footer */
+/* 13. Footer */
 .poly-land-footer {
   border-top: 1px solid var(--border-subtle);
-  padding: 24px 0 36px;
+  padding: 32px 0 36px;
+  background-color: var(--bg-secondary);
 }
 
 .poly-land-footer-inner {
   display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.poly-land-footer-top {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 20px;
   flex-wrap: wrap;
 }
 
 .poly-land-footer-brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-size: 12.5px;
-  color: var(--text-dim);
+  gap: 12px;
 }
 
 .poly-land-footer-brand strong {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.poly-land-footer-glyph {
-  color: var(--accent-color);
+  display: block;
   font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
-.poly-land-footer-links {
+.poly-land-footer-brand span {
+  display: block;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.poly-land-footer-links,
+.poly-land-footer-social,
+.poly-land-footer-legal {
   display: flex;
   align-items: center;
   gap: 20px;
+  flex-wrap: wrap;
 }
 
-.poly-land-footer-links a {
+.poly-land-footer-links a,
+.poly-land-footer-social a,
+.poly-land-footer-legal a {
   font-size: 12.5px;
   color: var(--text-muted);
   text-decoration: none;
+  transition: color var(--transition-fast);
 }
 
-.poly-land-footer-links a:hover {
+.poly-land-footer-links a:hover,
+.poly-land-footer-social a:hover,
+.poly-land-footer-legal a:hover {
   color: var(--text-primary);
 }
 
-.poly-land-footer-copy {
+.poly-land-footer-placeholder {
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+.poly-land-footer-bottom {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--text-tertiary);
 }
 
 /* Upgraded Authentication Page Helpers */
@@ -4909,24 +5263,57 @@ html.poly-sidebar-animating .poly-sidebar {
   background-color: var(--bg-raised);
 }
 
+@media (max-width: 1080px) {
+  .poly-land-ecosystem-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 960px) {
+  .poly-land-hero-stage {
+    min-height: auto;
+    padding-top: 28px;
+  }
   .poly-land-hero-grid,
   .poly-land-auth-band {
     grid-template-columns: 1fr;
   }
-  .poly-land-device-frame {
+  .poly-land-shot-frame {
     transform: none;
   }
   .poly-land-glass-card {
-    border-radius: 24px 88px 24px 24px;
+    border-radius: 24px 80px 24px 24px;
     padding: 32px 30px;
+  }
+  .poly-land-cap-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .poly-land-cap-item:nth-child(2n) {
+    border-right: none;
+  }
+  .poly-land-cap-item:nth-child(-n+2) {
+    border-bottom: 1px solid var(--border-subtle);
   }
   .poly-land-feature-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .poly-land-steps {
+    grid-template-columns: 1fr;
+  }
+  .poly-land-steps-line {
+    display: none;
+  }
 }
 
 @media (max-width: 860px) {
+  .poly-land-links,
+  .poly-land-signin,
+  .poly-land-cta {
+    display: none;
+  }
+  .poly-land-hamburger {
+    display: inline-flex;
+  }
   .poly-auth-mobile-home {
     display: inline-flex;
   }
@@ -4939,26 +5326,37 @@ html.poly-sidebar-animating .poly-sidebar {
 }
 
 @media (max-width: 640px) {
-  .poly-land-links {
-    display: none;
-  }
   .poly-land-nav-inner,
   .poly-land-hero,
+  .poly-land-cap-wrap,
   .poly-land-section,
   .poly-land-footer-inner {
     padding-left: 16px;
     padding-right: 16px;
   }
   .poly-land-glass-card {
-    border-radius: 22px 56px 22px 22px;
-    padding: 26px 22px;
+    border-radius: 22px 52px 22px 22px;
+    padding: 26px 20px;
   }
   .poly-land-showcase-card {
-    padding: 16px;
+    padding: 14px;
     border-radius: 22px;
   }
-  .poly-land-feature-grid {
+  .poly-land-cap-strip,
+  .poly-land-feature-grid,
+  .poly-land-ecosystem-grid {
     grid-template-columns: 1fr;
+  }
+  .poly-land-cap-item {
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .poly-land-cap-item:last-child {
+    border-bottom: none;
+  }
+  .poly-land-auth-band,
+  .poly-land-cta-banner {
+    padding: 24px 20px;
   }
   .poly-land-primary-btn,
   .poly-land-secondary-btn,
@@ -4977,6 +5375,11 @@ html.poly-sidebar-animating .poly-sidebar {
   html.poly-theme-animating *,
   html.poly-theme-animating *::before,
   html.poly-theme-animating *::after,
+  .poly-land-orb,
+  .poly-land-glass-shard,
+  .poly-land-ribbon-svg,
+  .poly-land-hero,
+  [data-reveal],
   .workspace-scroll,
   .modal-box,
   .poly-cmd-dialog,
@@ -4986,5 +5389,9 @@ html.poly-sidebar-animating .poly-sidebar {
   .poly-thinking-dots i {
     animation: none !important;
     transition-duration: 0.01ms !important;
+  }
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }
