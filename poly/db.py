@@ -408,8 +408,11 @@ def init_db() -> None:
         Path(Config.LOG_DIR),
         Path(Config.LOG_FILE),
     ):
-        if sec_path.exists():
-            restrict_file_permissions(sec_path)
+        try:
+            if sec_path.exists():
+                restrict_file_permissions(sec_path)
+        except OSError:
+            pass
 
 
 # ==========================================

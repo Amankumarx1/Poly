@@ -133,11 +133,12 @@ def dpapi_unseal(stored: str) -> str:
 
 
 def restrict_file_permissions(path: Path) -> None:
-    """Lock down file permissions to owner-only (POSIX 0600 / Windows icacls)."""
+    """Lock down permissions to owner-only (POSIX 0700 dirs / 0600 files; Windows icacls)."""
     try:
         if sys.platform != "win32":
             import stat
-            path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+            mode = stat.S_IRWXU if path.is_dir() else (stat.S_IRUSR | stat.S_IWUSR)
+            path.chmod(mode)
         else:
             import subprocess
             username = os.getenv("USERNAME", "").strip()
