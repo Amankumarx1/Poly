@@ -200,17 +200,22 @@ def init_db() -> None:
             last_login_at TIMESTAMP DEFAULT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
-
-        CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
-            chunk_id UNINDEXED,
-            doc_id UNINDEXED,
-            user_email UNINDEXED,
-            project_id UNINDEXED,
-            title,
-            content,
-            tokenize='porter unicode61'
-        );
         """)
+
+        try:
+            conn.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
+                chunk_id UNINDEXED,
+                doc_id UNINDEXED,
+                user_email UNINDEXED,
+                project_id UNINDEXED,
+                title,
+                content,
+                tokenize='porter unicode61'
+            );
+            """)
+        except sqlite3.OperationalError:
+            pass
 
         # Backfill FTS5 index for any pre-existing knowledge chunks
         try:
