@@ -393,7 +393,7 @@
                 <span class="text-muted poly-text-11-5">Extract ZIP, load in <code>chrome://extensions</code> (Developer mode), and paste this pairing token.</span>
               </div>
               <div class="poly-mt-14 poly-row-gap-10-wrap">
-                <a href="/api/workspace/export" class="btn btn-secondary btn-sm">Export Workspace Bundle (.json)</a>
+                <a href="{{ url_for('api_workspace_export') }}" class="btn btn-secondary btn-sm">Export Workspace Bundle (.json)</a>
                 <label class="btn btn-secondary btn-sm poly-cursor-pointer">
                   Import Workspace (.json)
                   <input type="file" id="workspace-import-file" accept=".json,application/json" class="poly-hidden">

@@ -247,7 +247,7 @@
         scrollToBottom();
         return;
       }
-      window.location.href = '/chat?new=1';
+      window.location.href = window.polyUrl ? window.polyUrl('/chat?new=1') : '/chat?new=1';
     });
 
     if (elements.accountSelect) {
@@ -1192,7 +1192,7 @@
       : '';
 
     row.innerHTML = `
-      <div class="message-avatar"><div class="poly-msg-fox-avatar"><img src="/static/img/poly-fox.png" alt="Poly"></div></div>
+      <div class="message-avatar"><div class="poly-msg-fox-avatar"><img src="${(window.POLY_BASE || '')}/static/img/poly-fox.png" alt="Poly"></div></div>
       <div class="message-bubble">
         <div class="message-meta-header">
           <span class="message-sender">Poly</span>
@@ -1323,7 +1323,7 @@
       showNoticeBanner('Send a message first to create a conversation to export.');
       return;
     }
-    window.location.href = `/api/conversations/${encodeURIComponent(state.conversationId)}/export`;
+    window.location.href = window.polyUrl ? window.polyUrl(`/api/conversations/${encodeURIComponent(state.conversationId)}/export`) : `/api/conversations/${encodeURIComponent(state.conversationId)}/export`;
   };
 
   window.pickCompareWinner = async function (keepMsgId, btnEl) {
@@ -1544,7 +1544,7 @@
       const res = await fetch(`/api/conversations/${convId}`, { method: 'DELETE' });
       if (res.ok) {
         if (state.conversationId === convId) {
-          window.location.href = '/chat';
+          window.location.href = window.polyUrl ? window.polyUrl('/chat') : '/chat';
         } else {
           if (window.PolyUI) window.PolyUI.toast('Conversation deleted.', 'success', 2200);
           refreshSidebarConversations();

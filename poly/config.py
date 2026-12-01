@@ -112,6 +112,11 @@ class Config:
         for h in os.getenv("ALLOWED_HOSTS", "").split(",")
         if h.strip()
     ]
+    TRUSTED_PROXY_ORIGINS = [
+        o.strip().lower()
+        for o in os.getenv("TRUSTED_PROXY_ORIGINS", "amankumarx1.xyz,www.amankumarx1.xyz").split(",")
+        if o.strip()
+    ]
     ADMIN_EMAILS = [
         email.strip().lower()
         for email in os.getenv("ADMIN_EMAILS", "").split(",")

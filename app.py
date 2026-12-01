@@ -82,6 +82,27 @@ if Config.TRUST_PROXY_HEADERS:
     from werkzeug.middleware.proxy_fix import ProxyFix
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
 
+
+class _SubpathProxyMiddleware:
+    """Mount Poly cleanly under /poly when proxied from a portfolio domain via /__poly_subpath."""
+
+    def __init__(self, wsgi_app, mount_prefix: str = "/poly", marker: str = "/__poly_subpath"):
+        self.wsgi_app = wsgi_app
+        self.mount_prefix = mount_prefix
+        self.marker = marker
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO", "") or "/"
+        if path == self.marker or path.startswith(self.marker + "/"):
+            remainder = path[len(self.marker):] or "/"
+            environ["PATH_INFO"] = remainder
+            environ["SCRIPT_NAME"] = self.mount_prefix
+            environ["HTTP_X_POLY_SUBPATH"] = "1"
+        return self.wsgi_app(environ, start_response)
+
+
+app.wsgi_app = _SubpathProxyMiddleware(app.wsgi_app)
+
 init_oauth(app)
 security.init_limiter(app)   # attach rate limiter
 db.init_db()
@@ -130,7 +151,13 @@ def enforce_csrf_and_origin_guards():
             return jsonify({"error": "Cross-origin 'null' origin rejected."}), 403
         from urllib.parse import urlparse as _up
         parsed_o = _up(req_origin)
-        if parsed_o.scheme.lower() != expected_scheme or (parsed_o.netloc or "").lower() != expected_host:
+        o_host = (parsed_o.netloc or "").lower()
+        is_trusted_subpath_origin = (
+            request.headers.get("X-Poly-Subpath") == "1"
+            and parsed_o.scheme.lower() == "https"
+            and o_host in Config.TRUSTED_PROXY_ORIGINS
+        )
+        if not is_trusted_subpath_origin and (parsed_o.scheme.lower() != expected_scheme or o_host != expected_host):
             logger.warning("Blocked cross-origin mutating request Origin=%s Host=%s", req_origin, request.host)
             security.log_security_audit("origin_blocked", detail=f"{request.method} {request.path} origin={req_origin}")
             return jsonify({"error": "Cross-origin request rejected."}), 403
@@ -139,8 +166,15 @@ def enforce_csrf_and_origin_guards():
         if req_ref:
             from urllib.parse import urlparse as _up
             parsed_r = _up(req_ref)
-            if (parsed_r.scheme and parsed_r.scheme.lower() != expected_scheme) or (
-                parsed_r.netloc and parsed_r.netloc.lower() != expected_host
+            r_host = (parsed_r.netloc or "").lower()
+            is_trusted_subpath_ref = (
+                request.headers.get("X-Poly-Subpath") == "1"
+                and (not parsed_r.scheme or parsed_r.scheme.lower() == "https")
+                and r_host in Config.TRUSTED_PROXY_ORIGINS
+            )
+            if not is_trusted_subpath_ref and (
+                (parsed_r.scheme and parsed_r.scheme.lower() != expected_scheme)
+                or (r_host and r_host != expected_host)
             ):
                 logger.warning("Blocked cross-referer mutating request Referer=%s Host=%s", req_ref, request.host)
                 return jsonify({"error": "Cross-origin referer rejected."}), 403
