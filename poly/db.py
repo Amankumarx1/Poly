@@ -2962,7 +2962,7 @@ def import_workspace_bundle(
     if bundle.get("schema") != "poly-workspace-export-v1":
         raise ValueError("Unsupported bundle format (expected schema 'poly-workspace-export-v1').")
 
-    allowed_top = {"schema", "exported_at", "projects", "prompt_templates", "conversations", "messages", "settings"}
+    allowed_top = {"schema", "exported_at", "user_email", "projects", "prompt_templates", "knowledge_docs", "conversations", "messages", "settings"}
     extra_top = set(bundle.keys()) - allowed_top
     if extra_top:
         raise ValueError(f"Unexpected bundle keys rejected: {', '.join(sorted(extra_top)[:5])}")
