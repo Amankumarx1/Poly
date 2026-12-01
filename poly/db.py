@@ -1252,8 +1252,9 @@ def get_active_accounts_for_pool(
     conn = get_db_connection()
     try:
         clean_user = (user_email or "").strip().lower()
+        allow_shared = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS or Config.is_admin_email(clean_user)
         if clean_user:
-            if Config.ALLOW_SHARED_POOL_FOR_USERS:
+            if allow_shared:
                 owner_clause = "(LOWER(COALESCE(owner_email, '')) = ? OR COALESCE(owner_email, '') = '')"
                 order_prefix = "(LOWER(COALESCE(owner_email, '')) = ?) DESC, "
                 owner_params: Tuple[Any, ...] = (clean_user,)

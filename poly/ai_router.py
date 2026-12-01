@@ -504,7 +504,7 @@ def _get_configured_provider_candidates(
     candidates: List[Tuple[str, Dict[str, Any]]] = []
     seen = set()
     clean_user = (user_email or "").strip().lower() or None
-    allow_env_default = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS
+    allow_env_default = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS or Config.is_admin_email(clean_user)
 
     for prov in ordered_providers:
         if prov in seen:

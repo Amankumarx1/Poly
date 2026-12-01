@@ -202,9 +202,20 @@ class Config:
     UPSTASH_REDIS_REST_TOKEN = (os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN") or "").strip()
     REDIS_URL = (os.getenv("REDIS_URL") or "").strip()
 
-    # Multi-user BYOK & shared pool controls
+    # Multi-user BYOK & shared pool controls (strict per-user isolation by default)
     ALLOW_USER_BYOK = os.getenv("ALLOW_USER_BYOK", "true").lower() != "false"
-    ALLOW_SHARED_POOL_FOR_USERS = os.getenv("ALLOW_SHARED_POOL_FOR_USERS", "true").lower() != "false"
+    ALLOW_SHARED_POOL_FOR_USERS = os.getenv("ALLOW_SHARED_POOL_FOR_USERS", "false").lower() == "true"
+
+    @classmethod
+    def is_admin_email(cls, email: str) -> bool:
+        clean = (email or "").strip().lower()
+        if not clean:
+            return False
+        if cls.ADMIN_EMAILS:
+            return clean in cls.ADMIN_EMAILS
+        if cls.PUBLIC_MODE:
+            return len(cls.ALLOWED_EMAILS) == 1 and clean == cls.ALLOWED_EMAILS[0]
+        return True
 
     # SQLite fallback path (resolve relative paths inside writable RUNTIME_DATA_DIR on read-only serverless hosts)
     _raw_db_path = (os.getenv("DATABASE_PATH") or "").strip()

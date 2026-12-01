@@ -267,7 +267,10 @@ def inject_global_template_vars() -> Dict[str, Any]:
     safe_accounts = [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")} for a in accounts]
     window_5h = db.summarize_window_5h(safe_accounts) if (user and is_admin) else {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "requests": 0, "refresh_text": "Ready", "refresh_secs": 0, "reset_epoch": 0, "elapsed_pct": 0.0}
     raw_all_accounts = (
-        db.list_accounts(owner_email=user["email"], include_shared=Config.ALLOW_SHARED_POOL_FOR_USERS)
+        db.list_accounts(
+            owner_email=user["email"],
+            include_shared=(is_admin or Config.ALLOW_SHARED_POOL_FOR_USERS),
+        )
         if user
         else []
     )

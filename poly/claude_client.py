@@ -145,13 +145,15 @@ class ClaudeClientManager:
         return self._cached_clients[cache_key]
 
     def is_configured(self, user_email: Optional[str] = None) -> bool:
+        clean_user = (user_email or "").strip().lower()
+        allow_shared = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS or Config.is_admin_email(clean_user)
         if user_email is not None:
-            accounts = db.list_accounts(owner_email=user_email, include_shared=Config.ALLOW_SHARED_POOL_FOR_USERS)
+            accounts = db.list_accounts(owner_email=clean_user, include_shared=allow_shared)
         else:
             accounts = db.list_accounts()
         if any(a["is_active"] and a["api_key"] for a in accounts):
             return True
-        if user_email and not Config.ALLOW_SHARED_POOL_FOR_USERS:
+        if not allow_shared:
             return False
         return bool(self.default_api_key and not self.default_api_key.startswith("replace_with"))
 
@@ -751,19 +753,20 @@ class ClaudeClientManager:
             except Exception:
                 pass
 
-        # 2. Candidate Accounts Pool Selection (user BYOK keys prioritized, optional shared pool fallback)
+        # 2. Candidate Accounts Pool Selection (strictly user's own BYOK keys; shared pool only if admin/explicitly enabled)
         clean_user = (user_email or "").strip().lower()
+        allow_shared = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS or Config.is_admin_email(clean_user)
         all_accounts = [
             a for a in db.list_accounts(
                 owner_email=clean_user if clean_user else "",
-                include_shared=Config.ALLOW_SHARED_POOL_FOR_USERS if clean_user else True,
+                include_shared=allow_shared,
             )
             if a.get("provider", "claude") == "claude"
         ]
         candidate_accounts = []
 
         if requested_account_id and requested_account_id not in ("auto", "pool", ""):
-            # User specifically chose one account (only allowed if owned by caller or shared pool)
+            # User specifically chose one account (only allowed if owned by caller or permitted shared pool)
             chosen = next((a for a in all_accounts if a["id"] == requested_account_id and a["is_active"]), None)
             if chosen:
                 candidate_accounts.append(chosen)
@@ -772,7 +775,7 @@ class ClaudeClientManager:
                 if a["is_active"] and a["id"] != requested_account_id:
                     candidate_accounts.append(a)
         else:
-            # Auto-Pool Mode: user's personal keys first, then shared pool
+            # Auto-Pool Mode: user's personal keys first, then shared pool (only if allowed)
             candidate_accounts = db.get_active_accounts_for_pool(provider="claude", user_email=clean_user or None)
 
             # Conversation Affinity: stick to the Claude account already answering this conversation!
@@ -793,7 +796,7 @@ class ClaudeClientManager:
         if not candidate_accounts:
             candidate_accounts = [a for a in all_accounts if a["is_active"]]
 
-        allow_env_default = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS
+        allow_env_default = allow_shared
         if not candidate_accounts and allow_env_default and self.default_api_key and not self.default_api_key.startswith("replace_with"):
             candidate_accounts = [{
                 "id": "default",
