@@ -1,43 +1,141 @@
-{% macro feature_card(num, title, description, icon_type) %}
-<article class="poly-land-card">
-  <div class="poly-land-card-head">
-    <span class="poly-land-card-num">{{ num }}</span>
-    <span class="poly-land-card-icon" aria-hidden="true">
-      {% if icon_type == 'route' %}
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line></svg>
-      {% elif icon_type == 'pool' %}
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
-      {% elif icon_type == 'compare' %}
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="8" height="16" rx="2"></rect><rect x="13" y="4" width="8" height="16" rx="2"></rect></svg>
-      {% elif icon_type == 'projects' %}
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
-      {% elif icon_type == 'gateway' %}
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
-      {% else %}
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-      {% endif %}
-    </span>
-  </div>
+<!-- Section 3 & 4: Stacked Feature Split Cards (01 / 04 & 02 / 04) -->
+<section id="features" class="poly-hz-split-stack" data-reveal>
+  <!-- Feature 01 / 04 -->
+  <article class="poly-land-card poly-hz-split-card">
+    <div class="poly-hz-split-copy">
+      <span class="poly-hz-step-label">01 / 04</span>
+      <h3>Smart intent routing across every model</h3>
+      <p>
+        Type <code>/code</code>, <code>/web</code>, <code>/qa</code>, or let Poly detect intent automatically &mdash; routing heavy coding to Claude, grounded search to Gemini, and instant answers to Groq or OpenAI.
+      </p>
+      <a href="{{ url_for('chat_view') }}" class="poly-hz-outline-btn">Open Chat Workspace &rarr;</a>
+    </div>
 
-  <h3>{{ title }}</h3>
-  <p>{{ description }}</p>
-</article>
-{% endmacro %}
+    <div class="poly-hz-split-visual poly-hz-visual-chat">
+      <div class="poly-hz-visual-glow" aria-hidden="true"></div>
+      <div class="poly-hz-glass-mockup">
+        <div class="poly-hz-mockup-tabs" role="tablist" aria-label="Routing modes preview">
+          <button type="button" class="poly-hz-tab-btn is-active" data-preview-tab="router" role="tab" aria-selected="true">Auto-Router</button>
+          <button type="button" class="poly-hz-tab-btn" data-preview-tab="intents" role="tab" aria-selected="false">Slash Intents</button>
+          <button type="button" class="poly-hz-tab-btn" data-preview-tab="pool" role="tab" aria-selected="false">5h Pool</button>
+        </div>
 
-<!-- 08. Features Section (3x2 Grid) -->
-<section id="features" class="poly-land-section" data-reveal>
-  <div class="poly-land-section-head">
-    <div class="poly-land-eyebrow">FEATURES</div>
-    <h2>Built for high-throughput AI workflows.</h2>
-    <p>Keep conversations, credentials, projects, and multi-account quotas organized in one fast, local-first workspace.</p>
-  </div>
+        <div class="poly-hz-mockup-body">
+          <!-- Tab 1: Auto-Router -->
+          <div data-preview-pane="router" class="poly-hz-mock-list">
+            <div class="poly-hz-mock-row">
+              <div class="poly-hz-mock-avatar poly-hz-av-orange" aria-hidden="true">C</div>
+              <div class="poly-hz-mock-text">
+                <strong>Claude &middot; Coding &amp; Architecture</strong>
+                <span>Repository refactors, diffs, system design</span>
+              </div>
+              <span class="poly-hz-mock-tag">/code</span>
+            </div>
+            <div class="poly-hz-mock-row">
+              <div class="poly-hz-mock-avatar poly-hz-av-blue" aria-hidden="true">G</div>
+              <div class="poly-hz-mock-text">
+                <strong>Gemini &middot; Grounded Search</strong>
+                <span>Live web verification &amp; documentation</span>
+              </div>
+              <span class="poly-hz-mock-tag">/web</span>
+            </div>
+            <div class="poly-hz-mock-row">
+              <div class="poly-hz-mock-avatar poly-hz-av-green" aria-hidden="true">Q</div>
+              <div class="poly-hz-mock-text">
+                <strong>Groq / GPT &middot; Fast Q&amp;A</strong>
+                <span>Low-latency explanations &amp; scripts</span>
+              </div>
+              <span class="poly-hz-mock-tag">/qa</span>
+            </div>
+          </div>
 
-  <div class="poly-land-feature-grid">
-    {{ feature_card('01', 'Auto-Routing & Slash Intents', 'Use /code, /web, /qa, or automatic intent detection to send every prompt to the right model.', 'route') }}
-    {{ feature_card('02', '5-Hour Pool & Extension Sync', 'Manage connected Claude accounts with cooldown tracking, quota windows, and Chrome extension sync.', 'pool') }}
-    {{ feature_card('03', 'Side-by-Side Comparison', 'Test prompts across supported providers and compare responses simultaneously.', 'compare') }}
-    {{ feature_card('04', 'Projects & FTS5 Knowledge', 'Organize chats with custom instructions, reusable prompts, and full-text indexed reference files.', 'projects') }}
-    {{ feature_card('05', 'OpenAI & Anthropic Gateway', 'Expose a unified local proxy on 127.0.0.1:8787 for compatible IDE agents, CLI scripts, and SDKs.', 'gateway') }}
-    {{ feature_card('06', 'Privacy & Zero-Clutter UI', 'Collapsible navigation, keyboard shortcuts, encrypted local storage, Markdown, and syntax highlighting.', 'privacy') }}
-  </div>
+          <!-- Tab 2: Slash Intents -->
+          <div data-preview-pane="intents" class="poly-hz-mock-list poly-hidden">
+            <div class="poly-hz-mock-row">
+              <div class="poly-hz-mock-avatar poly-hz-av-orange" aria-hidden="true">/</div>
+              <div class="poly-hz-mock-text">
+                <strong>/docs &middot; Context &amp; PDFs</strong>
+                <span>Searches scoped FTS5 Knowledge snippets</span>
+              </div>
+              <span class="poly-hz-mock-tag">FTS5</span>
+            </div>
+            <div class="poly-hz-mock-row">
+              <div class="poly-hz-mock-avatar poly-hz-av-blue" aria-hidden="true">&#x21C4;</div>
+              <div class="poly-hz-mock-text">
+                <strong>Compare Mode &middot; Parallel</strong>
+                <span>Stream two providers side-by-side &amp; pick winner</span>
+              </div>
+              <span class="poly-hz-mock-tag">Split</span>
+            </div>
+          </div>
+
+          <!-- Tab 3: 5h Pool -->
+          <div data-preview-pane="pool" class="poly-hz-mock-list poly-hidden">
+            <div class="poly-hz-mock-row">
+              <div class="poly-hz-mock-avatar poly-hz-av-green" aria-hidden="true">&#x2713;</div>
+              <div class="poly-hz-mock-text">
+                <strong>Auto-Pool Health Rotation</strong>
+                <span>Tracks 5-hour quota windows &amp; automatic cooldowns</span>
+              </div>
+              <span class="poly-hz-mock-tag">Active</span>
+            </div>
+            <div class="poly-hz-mock-row">
+              <div class="poly-hz-mock-avatar poly-hz-av-orange" aria-hidden="true">&#x2B73;</div>
+              <div class="poly-hz-mock-text">
+                <strong>Prompt Caching &amp; Compression</strong>
+                <span>Rolling history window trims context bloat</span>
+              </div>
+              <span class="poly-hz-mock-tag">Saved</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- Feature 02 / 04 -->
+  <article class="poly-land-card poly-hz-split-card">
+    <div class="poly-hz-split-copy">
+      <span class="poly-hz-step-label">02 / 04</span>
+      <h3>5-hour pool, Extension sync &amp; local gateway</h3>
+      <p>
+        Balance requests across connected Claude accounts with health cooldowns, one-click Chrome extension sync, and an OpenAI &amp; Anthropic compatible proxy on <code>127.0.0.1:8787</code>.
+      </p>
+    </div>
+
+    <div class="poly-hz-split-visual poly-hz-visual-deploy">
+      <div class="poly-hz-visual-glow poly-hz-glow-warm" aria-hidden="true"></div>
+      <div class="poly-hz-status-card">
+        <div class="poly-hz-status-head">
+          <div class="poly-hz-status-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+          </div>
+          <div>
+            <strong>Poly Local Gateway &amp; Pool</strong>
+            <span>127.0.0.1:8787 &middot; OpenAI / Anthropic</span>
+          </div>
+        </div>
+
+        <div class="poly-hz-meter-wrap">
+          <div class="poly-hz-meter-label">
+            <span><i class="poly-hz-live-dot" aria-hidden="true"></i> Account Pool Rotation</span>
+            <code>Auto-Balanced</code>
+          </div>
+          <div class="poly-hz-meter-track">
+            <div class="poly-hz-meter-fill"></div>
+          </div>
+        </div>
+
+        <ul class="poly-hz-status-checks">
+          <li>Chrome extension 1-click session sync</li>
+          <li>Scoped gateway client tokens (hashed at rest)</li>
+        </ul>
+
+        <div class="poly-hz-status-banner">
+          <span>AES-256-GCM AEAD Vault Active</span>
+          <code>enc::v3</code>
+        </div>
+      </div>
+    </div>
+  </article>
 </section>

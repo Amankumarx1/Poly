@@ -1,31 +1,61 @@
-<!-- 06. Asymmetrical Split-Screen Hero Section -->
-<section class="poly-land-hero-stage" aria-label="Poly introduction">
-  <div class="poly-land-decor" aria-hidden="true">
-    <div class="poly-land-ambient-top"></div>
-    <div class="poly-land-orb poly-land-orb-left"></div>
-    <div class="poly-land-orb poly-land-orb-right"></div>
-    <svg class="poly-land-arc-svg" viewBox="0 0 1440 720" fill="none" preserveAspectRatio="xMidYMid slice">
-      <path d="M-120 620 C 260 410, 580 540, 1540 120" stroke="url(#polyArcGrad)" stroke-width="1.2"/>
-      <path d="M-80 180 C 380 40, 920 260, 1520 520" stroke="url(#polyArcGradSoft)" stroke-width="1"/>
-      <defs>
-        <linearGradient id="polyArcGrad" x1="0" y1="620" x2="1440" y2="120" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#FF8248" stop-opacity="0"/>
-          <stop offset="45%" stop-color="#FF8248" stop-opacity="0.28"/>
-          <stop offset="100%" stop-color="#FF985F" stop-opacity="0"/>
-        </linearGradient>
-        <linearGradient id="polyArcGradSoft" x1="0" y1="180" x2="1440" y2="520" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
-          <stop offset="50%" stop-color="#FF8248" stop-opacity="0.16"/>
-          <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-    </svg>
+<!-- Section 1: Airy Centered Hero with Interactive Poly Composer -->
+<section class="poly-hz-hero" aria-label="Poly introduction">
+  <div class="poly-hz-hero-aurora" aria-hidden="true"></div>
+
+  <div class="poly-hz-hero-badge">
+    <span class="poly-hz-badge-tag">MULTI-MODEL</span>
+    <span>Claude &middot; Gemini &middot; Groq &middot; OpenAI &middot; Local</span>
   </div>
 
-  <div class="poly-land-hero">
-    <div class="poly-land-hero-grid">
-      {% include "landing/_hero_glass_panel.html" %}
-      {% include "landing/_product_preview.html" %}
+  <h1>One workspace. Every model.</h1>
+  <p class="poly-hz-hero-lead">
+    Poly routes coding to Claude, grounded web search to Gemini, and rapid Q&amp;A to Groq or OpenAI &mdash; all in one private, local-first AI workspace.
+  </p>
+
+  <!-- Interactive Glass Prompt Card -->
+  <div class="poly-hz-composer-card">
+    <textarea
+      id="poly-land-prompt-input"
+      class="poly-hz-composer-input"
+      rows="3"
+      placeholder="Message Poly or type /code, /web, /qa, /docs..."
+      aria-label="Try a prompt for Poly"
+    ></textarea>
+    <div class="poly-hz-composer-foot">
+      <div class="poly-hz-composer-tools">
+        <a href="{{ url_for('knowledge_view') }}" class="poly-hz-icon-btn" title="Attach or manage Knowledge" aria-label="Open Knowledge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        </a>
+        <button type="button" id="poly-land-router-toggle" class="poly-hz-router-pill is-active" aria-pressed="true">
+          <span class="poly-router-state">Auto-Route On</span>
+          <span class="poly-hz-router-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+      <button
+        type="button"
+        id="poly-land-prompt-go"
+        class="poly-hz-send-btn"
+        data-chat-url="{{ url_for('chat_view') }}"
+        title="Launch Poly Workspace"
+        aria-label="Send prompt and open Poly Workspace"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
+      </button>
     </div>
+  </div>
+
+  <!-- Preset Quick-Intent Pills -->
+  <div class="poly-hz-preset-row">
+    <button type="button" class="poly-hz-preset-chip" data-land-preset="/code Review my Flask API routes for security and performance">/code Security Review</button>
+    <button type="button" class="poly-hz-preset-chip" data-land-preset="/web Latest OpenID Connect PKCE best practices 2026">/web Grounded Research</button>
+    <button type="button" class="poly-hz-preset-chip" data-land-preset="/qa Explain AES-256-GCM AAD binding concisely">/qa Fast Summary</button>
+    <button type="button" class="poly-hz-preset-chip" data-land-preset="Compare architecture tradeoffs between SQLite WAL and Redis queues">Compare Models</button>
+  </div>
+</section>
+
+<!-- Section 2: Minimal Statement Slogan Band -->
+<section class="poly-hz-slogan" data-reveal>
+  <div class="poly-hz-slogan-inner">
+    <h2>Think beyond. Every provider, unified cleanly.</h2>
   </div>
 </section>

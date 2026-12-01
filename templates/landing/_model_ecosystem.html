@@ -1,33 +1,59 @@
-<!-- Model Ecosystem Strip -->
-<section id="models" class="poly-land-section poly-land-models-section" data-reveal>
-  <div class="poly-land-models-row">
-    <div class="poly-land-models-copy">
-      <div class="poly-land-eyebrow">SUPPORTED PROVIDERS</div>
-      <h2>All your AI models. One place.</h2>
-      <p>Connect only the integrations supported natively by your local workspace and gateway.</p>
+<!-- Section 6: 3-Column Bento Modes & Security Band -->
+<section id="deployment" class="poly-hz-bento-section" data-reveal>
+  <div class="poly-hz-bento-grid">
+    <!-- Column 1: Intro -->
+    <div class="poly-hz-bento-card poly-hz-bento-intro">
+      <h2>Simple setup for local or cloud.</h2>
+      <p>Run privately on localhost with Chrome sync, or host publicly with Auth0 Google OIDC. No subscription lock-in.</p>
+      <div class="poly-hz-provider-mini">
+        <span>Anthropic Claude</span> &middot;
+        <span>Google Gemini</span> &middot;
+        <span>OpenAI-Compatible</span> &middot;
+        <span>Groq</span> &middot;
+        <span>Local Models</span>
+      </div>
     </div>
 
-    <ul class="poly-land-models-list" aria-label="Supported AI providers">
-      <li>
-        <strong>Anthropic Claude</strong>
-        <span>API &amp; 5-hour pool</span>
-      </li>
-      <li>
-        <strong>Google Gemini</strong>
-        <span>Grounded search &amp; multimodal</span>
-      </li>
-      <li>
-        <strong>OpenAI-Compatible</strong>
-        <span>GPT &amp; custom endpoints</span>
-      </li>
-      <li>
-        <strong>Groq</strong>
-        <span>Low-latency inference</span>
-      </li>
-      <li>
-        <strong>Local Models</strong>
-        <span>Gateway proxy on :8787</span>
-      </li>
-    </ul>
+    <!-- Column 2: Local Mode -->
+    <div class="poly-hz-bento-card poly-hz-bento-local">
+      <h3>Local Workspace</h3>
+      <div class="poly-hz-mode-tag">BYOK<span> / Self-Hosted</span></div>
+      <ul class="poly-hz-bento-list">
+        <li>Chrome Extension 1-click session sync</li>
+        <li>5-hour account pool &amp; health cooldowns</li>
+        <li>Local API Gateway on <code>127.0.0.1:8787</code></li>
+        <li>Persistent SQLite + FTS5 Knowledge</li>
+      </ul>
+      <a href="{{ url_for('chat_view') }}" class="poly-hz-bento-btn">Launch Workspace</a>
+    </div>
+
+    <!-- Column 3: Public & Cloud -->
+    <div class="poly-hz-bento-card poly-hz-bento-cloud">
+      <span class="poly-hz-pop-badge">AUTH0 OIDC</span>
+      <h3>Public &amp; Cloud</h3>
+      <div class="poly-hz-mode-tag">Zero Trust<span> / Multi-User</span></div>
+      <ul class="poly-hz-bento-list">
+        <li>Google sign-in via Auth0 OpenID Connect</li>
+        <li>Email/Password local accounts (scrypt)</li>
+        <li><code>ALLOWED_EMAILS</code> allowlist &amp; RBAC</li>
+        <li>AES-256-GCM vault &amp; strict nonce CSP</li>
+      </ul>
+      <a href="{{ url_for('auth.login') }}" class="poly-hz-bento-btn">Sign in to Poly</a>
+    </div>
+  </div>
+
+  <!-- Full-width Security Highlight Bar -->
+  <div id="security" class="poly-hz-security-banner">
+    <div id="auth">
+      <h4>Ready for Google Auth0 &amp; encrypted credentials?</h4>
+      <p>Authenticate with PKCE, state/nonce verification, per-device epoch revocation, and AES-256-GCM local storage.</p>
+    </div>
+    {% if auth0_configured %}
+    <a href="{{ url_for('auth.auth0_login') }}" class="poly-hz-sec-btn">Continue with Google &rarr;</a>
+    {% elif google_configured %}
+    <a href="{{ url_for('auth.google_login') }}" class="poly-hz-sec-btn">Continue with Google &rarr;</a>
+    {% else %}
+    <a href="{{ url_for('auth.login') }}" class="poly-hz-sec-btn">Go to Authentication &rarr;</a>
+    {% endif %}
   </div>
 </section>

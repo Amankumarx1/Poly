@@ -1,28 +1,68 @@
-<!-- 3-Step Open Editorial Workflow Band -->
-<section id="how-it-works" class="poly-land-flow-band" aria-label="How Poly works" data-reveal>
-  <div class="poly-land-flow-grid">
-    <div class="poly-land-flow-item">
-      <span class="poly-land-flow-num">01</span>
-      <div>
-        <h3>Connect your models</h3>
-        <p>Add supported provider keys or sync your 5-hour Claude accounts securely.</p>
-      </div>
-    </div>
+<!-- Section 5: 4-Card Workspace Showcase Strip -->
+<section id="showcase" class="poly-hz-showcase" data-reveal>
+  <div class="poly-hz-showcase-dots" aria-hidden="true"></div>
+  <div class="poly-hz-showcase-head">
+    <h2>Seamless flow from prompt to execution</h2>
+    <p>Every tool built into Poly is one click away from your sidebar or Spotlight search (Ctrl+K).</p>
+  </div>
 
-    <div class="poly-land-flow-item">
-      <span class="poly-land-flow-num">02</span>
-      <div>
-        <h3>Route or compare</h3>
-        <p>Use automatic intent detection, slash commands, or side-by-side comparison.</p>
+  <div class="poly-hz-showcase-grid">
+    <!-- Card 1 (poly-land-card #3) -->
+    <a href="{{ url_for('chat_view', compare=1) }}" class="poly-land-card poly-hz-tile poly-hz-tile-sky">
+      <div class="poly-hz-tile-inner">
+        <div class="poly-hz-tile-label">Side-by-Side Compare</div>
+        <div class="poly-hz-tile-mock poly-hz-mock-cols">
+          <div class="poly-hz-pane-a">Claude Response</div>
+          <div class="poly-hz-pane-b">Gemini Response</div>
+        </div>
+        <div class="poly-hz-tile-bar">Pick Winner &rarr; Merge to Thread</div>
       </div>
-    </div>
+    </a>
 
-    <div class="poly-land-flow-item">
-      <span class="poly-land-flow-num">03</span>
-      <div>
-        <h3>Work in one place</h3>
-        <p>Keep projects, FTS5 knowledge, and local gateway access unified.</p>
+    <!-- Card 2 (poly-land-card #4) -->
+    <a href="{{ url_for('projects_view') }}" class="poly-land-card poly-hz-tile poly-hz-tile-plum">
+      <div class="poly-hz-tile-inner">
+        <div class="poly-hz-tile-label">Projects &amp; Personas</div>
+        <div class="poly-hz-tile-lines">
+          <span>System Prompt + Model Preset</span>
+          <span>Scoped Conversation History</span>
+          <span>Prompt Library Templates</span>
+        </div>
+        <div class="poly-hz-tile-pill">Open Projects</div>
       </div>
-    </div>
+    </a>
+
+    <!-- Card 3 (poly-land-card #5) -->
+    <a href="{{ url_for('knowledge_view') }}" class="poly-land-card poly-hz-tile poly-hz-tile-rose">
+      <div class="poly-hz-tile-inner">
+        <div class="poly-hz-tile-row-head">
+          <span class="poly-hz-tile-dot" aria-hidden="true"></span>
+          <span class="poly-hz-tile-label">FTS5 Knowledge &amp; PDFs</span>
+        </div>
+        <div class="poly-hz-tile-box">Porter-stemmed SQLite FTS5 indexing across notes, docs, and project files.</div>
+      </div>
+    </a>
+
+    <!-- Card 4 (poly-land-card #6) -->
+    <a href="{{ url_for('dashboard_view') }}" class="poly-land-card poly-hz-tile poly-hz-tile-amber">
+      <div class="poly-hz-tile-inner poly-hz-tile-mini-grid">
+        <div>
+          <strong>5h Window</strong>
+          <span>Live Tokens</span>
+        </div>
+        <div>
+          <strong>Pool Health</strong>
+          <span>Cooldowns</span>
+        </div>
+        <div>
+          <strong>Providers</strong>
+          <span>4 Connected</span>
+        </div>
+        <div>
+          <strong>Gateway</strong>
+          <span>Scoped Keys</span>
+        </div>
+      </div>
+    </a>
   </div>
 </section>

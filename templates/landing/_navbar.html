@@ -1,15 +1,16 @@
-<!-- Navigation -->
+<!-- Floating Pill Navigation -->
 <header class="poly-land-nav">
-  <div class="poly-land-nav-inner">
+  <div class="poly-land-nav-pill">
     <a href="{{ url_for('index') }}" class="poly-land-brand" aria-label="Poly Home">
       <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="30" height="30" class="poly-fox-logo">
       <span class="poly-land-wordmark">Poly</span>
     </a>
 
     <nav class="poly-land-links" aria-label="Primary navigation">
-      <a href="#how-it-works">Workflow</a>
       <a href="#features">Features</a>
-      <a href="#models">Models</a>
+      <a href="#showcase">Showcase</a>
+      <a href="#deployment">Modes</a>
+      <a href="#faq">FAQ</a>
       <a href="#security">Security</a>
     </nav>
 
@@ -20,8 +21,8 @@
           <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
         </svg>
       </button>
-      <a href="{{ url_for('auth.login') }}" class="btn btn-secondary poly-land-signin">Sign in</a>
-      <a href="{{ url_for('chat_view') }}" class="btn btn-primary poly-land-cta">Open Workspace</a>
+      <a href="{{ url_for('auth.login') }}" class="poly-hz-nav-signin">Sign in</a>
+      <a href="{{ url_for('chat_view') }}" class="poly-hz-nav-cta">Start Workspace</a>
       <button type="button" id="poly-land-menu-btn" class="poly-land-hamburger" aria-expanded="false" aria-controls="poly-land-mobile-menu" aria-label="Open navigation menu">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <line x1="4" y1="7" x2="20" y2="7"></line>
@@ -35,14 +36,15 @@
   <!-- Collapsible Mobile Menu -->
   <div id="poly-land-mobile-menu" class="poly-land-mobile-menu poly-hidden">
     <nav class="poly-land-mobile-links" aria-label="Mobile navigation">
-      <a href="#how-it-works">Workflow</a>
       <a href="#features">Features</a>
-      <a href="#models">Models</a>
+      <a href="#showcase">Showcase</a>
+      <a href="#deployment">Modes</a>
+      <a href="#faq">FAQ</a>
       <a href="#security">Security</a>
     </nav>
     <div class="poly-land-mobile-actions">
       <a href="{{ url_for('auth.login') }}" class="btn btn-secondary">Sign in</a>
-      <a href="{{ url_for('chat_view') }}" class="btn btn-primary">Open Workspace</a>
+      <a href="{{ url_for('chat_view') }}" class="btn btn-primary">Start Workspace</a>
     </div>
   </div>
 </header>

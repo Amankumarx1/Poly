@@ -1,31 +1,22 @@
-<!-- 13. Footer -->
-<footer class="poly-land-footer">
-  <div class="poly-land-footer-inner">
-    <div class="poly-land-footer-top">
-      <div class="poly-land-footer-brand">
-        <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="22" height="22" class="poly-fox-logo">
-        <div>
-          <strong>Poly</strong>
-          <span>Think beyond. Build anything.</span>
-        </div>
-      </div>
+<!-- Clean Dual-Theme Footer -->
+<footer class="poly-hz-footer">
+  <div class="poly-hz-footer-inner">
+    <a href="{{ url_for('index') }}" class="poly-hz-footer-brand">
+      <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="22" height="22" class="poly-fox-logo">
+      <span>Poly</span>
+    </a>
 
-      <nav class="poly-land-footer-links" aria-label="Footer navigation">
-        <a href="#features">Features</a>
-        <a href="#models">Models</a>
-        <a href="#how-it-works">How It Works</a>
-        <a href="#security">Security</a>
-        <a href="https://github.com/Amankumarx1/Poly#readme" target="_blank" rel="noopener noreferrer">Documentation</a>
-        <a href="https://github.com/Amankumarx1/Poly" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
-    </div>
+    <nav class="poly-hz-footer-links" aria-label="Footer navigation">
+      <a href="#features">Features</a>
+      <a href="#showcase">Showcase</a>
+      <a href="#deployment">Modes</a>
+      <a href="#security">Security</a>
+      <a href="{{ url_for('auth.login') }}">Sign in</a>
+      <a href="https://github.com/Amankumarx1/Poly" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
 
-    <div class="poly-land-footer-bottom">
-      <span>&copy; 2026 Poly. Personal AI Workspace.</span>
-      <div class="poly-land-footer-legal">
-        <a href="{{ url_for('auth.login') }}">Sign in</a>
-        <a href="#security">Security Overview</a>
-      </div>
+    <div class="poly-hz-footer-copy">
+      &copy; 2026 Poly &middot; Personal AI Workspace
     </div>
   </div>
 </footer>

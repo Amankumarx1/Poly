@@ -1,7 +1,7 @@
 /**
- * Poly Landing Page Interactions (Strict CSP-compliant, zero inline scripts)
- * Handles mobile hamburger navigation, smooth section scrolling, active nav state,
- * and subtle scroll-reveal transitions while honoring prefers-reduced-motion.
+ * Poly Landing Page Interactions (Strict CSP-compliant, zero inline scripts/styles)
+ * Handles mobile menu, prompt composer launch hook, feature preview tabs, FAQ accordion,
+ * smooth scrolling, and subtle IntersectionObserver reveals.
  */
 (function () {
   'use strict';
@@ -21,8 +21,7 @@
 
   if (menuBtn && mobileMenu) {
     menuBtn.addEventListener('click', function () {
-      const isOpen = menuBtn.getAttribute('aria-expanded') === 'true';
-      setMenuOpen(!isOpen);
+      setMenuOpen(menuBtn.getAttribute('aria-expanded') !== 'true');
     });
 
     document.addEventListener('keydown', function (ev) {
@@ -33,7 +32,7 @@
     });
   }
 
-  // Smooth anchor scrolling within the .poly-landing-page scroll container
+  // Smooth anchor scrolling within .poly-landing-page
   document.querySelectorAll('.poly-landing-page a[href^="#"]').forEach(function (anchor) {
     anchor.addEventListener('click', function (ev) {
       const id = anchor.getAttribute('href');
@@ -47,26 +46,119 @@
     });
   });
 
-  // Update sticky navbar backdrop state & active anchor highlight on scroll
-  const sectionIds = ['features', 'models', 'how-it-works', 'security'];
+  // Hero Prompt Composer: hand off prompt into Poly workspace via localStorage
+  const promptInput = document.getElementById('poly-land-prompt-input');
+  const promptGoBtn = document.getElementById('poly-land-prompt-go');
+  const routerToggleBtn = document.getElementById('poly-land-router-toggle');
+  let smartRouterOn = true;
+
+  if (routerToggleBtn) {
+    routerToggleBtn.addEventListener('click', function () {
+      smartRouterOn = !smartRouterOn;
+      routerToggleBtn.setAttribute('aria-pressed', smartRouterOn ? 'true' : 'false');
+      routerToggleBtn.classList.toggle('is-active', smartRouterOn);
+      const label = routerToggleBtn.querySelector('.poly-router-state');
+      if (label) label.textContent = smartRouterOn ? 'Auto-Route On' : 'Manual Model';
+    });
+  }
+
+  function launchWorkspaceWithPrompt(explicitText) {
+    const val = (explicitText !== undefined ? explicitText : (promptInput ? promptInput.value : '')).trim();
+    if (val) {
+      try {
+        localStorage.setItem('poly_pending_prompt', val);
+      } catch (_) {}
+    }
+    const targetUrl = (promptGoBtn && promptGoBtn.dataset.chatUrl) || '/chat';
+    window.location.href = targetUrl;
+  }
+
+  if (promptGoBtn) {
+    promptGoBtn.addEventListener('click', function () {
+      launchWorkspaceWithPrompt();
+    });
+  }
+
+  if (promptInput) {
+    promptInput.addEventListener('keydown', function (ev) {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+        ev.preventDefault();
+        launchWorkspaceWithPrompt();
+      }
+    });
+  }
+
+  document.querySelectorAll('[data-land-preset]').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      const txt = chip.getAttribute('data-land-preset') || '';
+      if (promptInput) {
+        promptInput.value = txt;
+        promptInput.focus();
+      }
+    });
+  });
+
+  // Feature 01 interactive mockup tabs (Auto-Router | Slash Intents | 5h Pool)
+  const previewTabs = Array.from(document.querySelectorAll('[data-preview-tab]'));
+  const previewPanes = Array.from(document.querySelectorAll('[data-preview-pane]'));
+  previewTabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      const target = tab.getAttribute('data-preview-tab');
+      previewTabs.forEach(function (t) {
+        const active = t === tab;
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      previewPanes.forEach(function (pane) {
+        pane.classList.toggle('poly-hidden', pane.getAttribute('data-preview-pane') !== target);
+      });
+    });
+  });
+
+  // FAQ Accordion
+  const faqBtns = Array.from(document.querySelectorAll('[data-faq-toggle]'));
+  faqBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const item = btn.closest('.poly-hz-faq-item');
+      const ansId = btn.getAttribute('aria-controls');
+      const ans = ansId ? document.getElementById(ansId) : null;
+      const isOpen = btn.getAttribute('aria-expanded') === 'true';
+
+      faqBtns.forEach(function (otherBtn) {
+        if (otherBtn !== btn) {
+          otherBtn.setAttribute('aria-expanded', 'false');
+          const oItem = otherBtn.closest('.poly-hz-faq-item');
+          if (oItem) oItem.classList.remove('is-open');
+          const oId = otherBtn.getAttribute('aria-controls');
+          const oAns = oId ? document.getElementById(oId) : null;
+          if (oAns) oAns.classList.add('poly-hidden');
+        }
+      });
+
+      btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+      if (item) item.classList.toggle('is-open', !isOpen);
+      if (ans) ans.classList.toggle('poly-hidden', isOpen);
+    });
+  });
+
+  // Sticky navbar scroll state + active nav highlight
+  const sectionIds = ['features', 'showcase', 'deployment', 'faq', 'security'];
   const sections = sectionIds.map(function (id) { return document.getElementById(id); }).filter(Boolean);
 
   function syncScrollState() {
     if (!scroller) return;
     if (nav) {
-      nav.classList.toggle('is-scrolled', scroller.scrollTop > 16);
+      nav.classList.toggle('is-scrolled', scroller.scrollTop > 20);
     }
-    const anchorOffset = 180;
+    const anchorOffset = 200;
     let activeId = '';
     for (let i = 0; i < sections.length; i++) {
-      const rect = sections[i].getBoundingClientRect();
-      if (rect.top <= anchorOffset) {
+      if (sections[i].getBoundingClientRect().top <= anchorOffset) {
         activeId = sections[i].id;
       }
     }
     navLinks.forEach(function (link) {
-      const isActive = link.getAttribute('href') === '#' + activeId;
-      link.classList.toggle('is-active', isActive);
+      link.classList.toggle('is-active', link.getAttribute('href') === '#' + activeId);
     });
   }
 
@@ -75,7 +167,7 @@
     syncScrollState();
   }
 
-  // Gentle IntersectionObserver scroll reveal (instant when reduced-motion is preferred)
+  // IntersectionObserver scroll reveal
   const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (prefersReduced || typeof IntersectionObserver === 'undefined') {
     revealEls.forEach(function (el) { el.classList.add('is-visible'); });
@@ -87,8 +179,7 @@
           observer.unobserve(entry.target);
         }
       });
-    }, { root: scroller || null, threshold: 0.1 });
-
+    }, { root: scroller || null, threshold: 0.08 });
     revealEls.forEach(function (el) { observer.observe(el); });
   }
 })();
