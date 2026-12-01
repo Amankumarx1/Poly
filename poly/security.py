@@ -249,6 +249,10 @@ def is_allowed_request_host(host_header: str, is_public: bool = False) -> bool:
         host_only = raw.split(":", 1)[0]
     extra_hosts = {h.strip().lower() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if h.strip()}
     if extra_hosts:
+        for vercel_env in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            vhost = (os.getenv(vercel_env) or "").strip().lower()
+            if vhost:
+                extra_hosts.add(vhost.split(":", 1)[0])
         return host_only in (extra_hosts | {"testserver", "testclient"})
     return bool(host_only)
 

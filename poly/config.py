@@ -12,10 +12,30 @@ except ImportError:
     pass
 
 
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+
+
+def _resolve_runtime_data_dir() -> Path:
+    """Return a writable directory for runtime state (falls back to /tmp/poly on read-only serverless hosts)."""
+    custom = os.getenv("POLY_DATA_DIR", "").strip()
+    if custom:
+        p = Path(custom)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    if not IS_VERCEL and os.access(BASE_DIR, os.W_OK):
+        return BASE_DIR
+    tmp_dir = Path(os.getenv("TMPDIR", "/tmp")) / "poly"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    return tmp_dir
+
+
+RUNTIME_DATA_DIR = _resolve_runtime_data_dir()
+
+
 def _get_or_create_secret_key() -> str:
     """
     Returns Flask session SECRET_KEY from DPAPI-sealed `.secret_key` file (preferred),
-    falling back to FLASK_SECRET_KEY env var only if explicitly provided externally.
+    or FLASK_SECRET_KEY env var on serverless / explicitly configured hosts.
     """
     from poly.crypto_utils import load_or_create_protected_key
 
@@ -24,10 +44,16 @@ def _get_or_create_secret_key() -> str:
         return load_or_create_protected_key(secret_file, lambda: secrets.token_hex(32), min_len=64)
 
     env_key = os.getenv("FLASK_SECRET_KEY", "").strip()
-    if env_key and env_key not in ("dev-secret-key-change-in-production", "replace_with_a_secure_random_hex_string") and os.getenv("ALLOW_ENV_SECRET_KEY") == "1":
+    allow_env = os.getenv("ALLOW_ENV_SECRET_KEY") == "1" or IS_VERCEL or (RUNTIME_DATA_DIR != BASE_DIR)
+    if (
+        env_key
+        and len(env_key) >= 32
+        and env_key not in ("dev-secret-key-change-in-production", "replace_with_a_secure_random_hex_string")
+        and allow_env
+    ):
         return env_key
 
-    return load_or_create_protected_key(secret_file, lambda: secrets.token_hex(32), min_len=64)
+    return load_or_create_protected_key(RUNTIME_DATA_DIR / ".secret_key", lambda: secrets.token_hex(32), min_len=64)
 
 
 def _get_or_create_gateway_key() -> str:
@@ -38,7 +64,8 @@ def _get_or_create_gateway_key() -> str:
     if env_key:
         return env_key
 
-    gw_file = BASE_DIR / ".gateway_key"
+    base_gw = BASE_DIR / ".gateway_key"
+    gw_file = base_gw if base_gw.exists() else (RUNTIME_DATA_DIR / ".gateway_key")
     return load_or_create_protected_key(gw_file, lambda: f"sk-gw-{secrets.token_hex(20)}", min_len=20)
 
 
@@ -46,6 +73,8 @@ class Config:
     """Application configuration loaded from environment variables and defaults."""
 
     BASE_DIR = BASE_DIR
+    RUNTIME_DATA_DIR = RUNTIME_DATA_DIR
+    IS_VERCEL = IS_VERCEL
 
     # Legacy fallback strictly for one-time enc::v1:: -> enc::v2:: vault migration
     LEGACY_FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "").strip()
@@ -57,19 +86,24 @@ class Config:
     GATEWAY_API_KEY = _get_or_create_gateway_key()
 
     # Server environment — default bind is loopback-only to prevent LAN/Wi-Fi exposure
-    IS_PRODUCTION = os.getenv("FLASK_ENV") == "production" or os.getenv("ENV") == "production"
+    IS_PRODUCTION = os.getenv("FLASK_ENV") == "production" or os.getenv("ENV") == "production" or IS_VERCEL
     HOST = os.getenv("HOST", "127.0.0.1")
     GATEWAY_HOST = os.getenv("GATEWAY_HOST", HOST)
     PORT = int(os.getenv("PORT", 5000))
     GATEWAY_PORT = int(os.getenv("GATEWAY_PORT", 8787))
     GATEWAY_URL = os.getenv("GATEWAY_URL", f"http://127.0.0.1:{int(os.getenv('GATEWAY_PORT', 8787))}").rstrip("/")
     SESSION_LIFETIME_DAYS = int(os.getenv("SESSION_LIFETIME_DAYS", 14))
-    TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() == "true"
-    FORCE_HTTPS = os.getenv("FORCE_HTTPS", "").lower() == "true"
-    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "").lower() == "true" or FORCE_HTTPS
+    TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() == "true" or IS_VERCEL
+    FORCE_HTTPS = os.getenv("FORCE_HTTPS", "").lower() == "true" or IS_VERCEL
+    SESSION_COOKIE_SECURE = (
+        os.getenv("SESSION_COOKIE_SECURE", "").lower() == "true"
+        or (IS_VERCEL and os.getenv("SESSION_COOKIE_SECURE", "").lower() != "false")
+        or FORCE_HTTPS
+    )
     PUBLIC_MODE = (
         os.getenv("PUBLIC_MODE", "").lower() == "true"
         or TRUST_PROXY_HEADERS
+        or IS_VERCEL
         or (HOST.strip().lower() not in ("127.0.0.1", "localhost", "::1"))
     )
     ALLOW_LOCAL_PROVIDER_URLS = os.getenv("ALLOW_LOCAL_PROVIDER_URLS", "").lower() == "true"
@@ -84,8 +118,8 @@ class Config:
         if email.strip()
     ]
 
-    # Production logging
-    LOG_DIR = BASE_DIR / "logs"
+    # Production logging (uses writable /tmp/poly/logs when deployed on read-only serverless)
+    LOG_DIR = RUNTIME_DATA_DIR / "logs"
     LOG_FILE = LOG_DIR / "app.log"
     LOG_MAX_BYTES = 10 * 1024 * 1024  # 10 MB per log file
     LOG_BACKUP_COUNT = 5
@@ -154,8 +188,16 @@ class Config:
         if email.strip()
     ]
 
-    # Database
-    DATABASE_PATH = os.getenv("DATABASE_PATH", str(BASE_DIR / "claude_chat.db"))
+    # Database (resolve relative paths inside writable RUNTIME_DATA_DIR on read-only serverless hosts)
+    _raw_db_path = (os.getenv("DATABASE_PATH") or "").strip()
+    if _raw_db_path:
+        _db_candidate = Path(_raw_db_path)
+        if not _db_candidate.is_absolute() and (IS_VERCEL or RUNTIME_DATA_DIR != BASE_DIR):
+            DATABASE_PATH = str(RUNTIME_DATA_DIR / _db_candidate)
+        else:
+            DATABASE_PATH = str(_db_candidate)
+    else:
+        DATABASE_PATH = str(RUNTIME_DATA_DIR / "claude_chat.db")
     
     # Upload limits (Images, PDFs)
     MAX_CONTENT_LENGTH = 32 * 1024 * 1024  # 32 MB max request size

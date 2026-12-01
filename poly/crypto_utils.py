@@ -31,7 +31,21 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 logger = logging.getLogger("crypto_utils")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-VAULT_KEY_FILE = BASE_DIR / ".vault_key"
+
+
+def _resolve_vault_key_file() -> Path:
+    """Resolve `.vault_key` path, falling back to writable /tmp/poly on read-only filesystems."""
+    primary = BASE_DIR / ".vault_key"
+    if primary.exists():
+        return primary
+    if not (os.getenv("VERCEL") or os.getenv("VERCEL_ENV")) and os.access(BASE_DIR, os.W_OK):
+        return primary
+    data_dir = Path(os.getenv("POLY_DATA_DIR", "").strip() or (Path(os.getenv("TMPDIR", "/tmp")) / "poly"))
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir / ".vault_key"
+
+
+VAULT_KEY_FILE = _resolve_vault_key_file()
 
 DPAPI_PREFIX = "dpapi::v1::"
 ENC_PREFIX_V1 = "enc::v1::"

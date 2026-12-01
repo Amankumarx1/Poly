@@ -115,10 +115,10 @@
 
         <div id="poly-google-setup-panel" class="poly-oauth-setup-box poly-hidden">
           <p class="poly-oauth-setup-desc">
-            Add <code>AUTH0_DOMAIN</code>, <code>AUTH0_CLIENT_ID</code>, and <code>AUTH0_CLIENT_SECRET</code> in <code>.env</code> and register callback:
+            Add <code>AUTH0_DOMAIN</code>, <code>AUTH0_CLIENT_ID</code>, and <code>AUTH0_CLIENT_SECRET</code> in environment variables and register callback:
           </p>
           <div class="poly-oauth-setup-code">
-            <code>http://127.0.0.1:5000/auth/auth0/callback</code>
+            <code>{{ url_for('auth.auth0_callback', _external=True) }}</code>
           </div>
         </div>
         {% endif %}
