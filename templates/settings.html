@@ -53,7 +53,9 @@
         </div>
         <div class="poly-page-actions">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-test-all-agents">Test All Agents</button>
+          {% if is_admin %}
           <button type="button" class="btn btn-primary btn-sm" id="btn-save-all-settings">Save changes</button>
+          {% endif %}
         </div>
       </div>
 
@@ -171,22 +173,24 @@
                 </table>
               </div>
 
-              {% if installed_browsers %}
               <div class="budget-thresholds-info poly-mt-18">
-                <h4>Local Browser Profiles (1-Click Sync to claude.ai)</h4>
+                <h4>Chrome Extension &amp; Browser Profiles</h4>
                 <p class="text-muted poly-mb-10">
-                  Choose any installed browser below, or load unpacked extension from <code>{{ extension_dir }}</code>
+                  Download the extension ZIP, open <code>chrome://extensions</code>, enable <strong>Developer mode</strong>, and load the extracted folder.
                 </p>
                 <div class="poly-row-gap-8-wrap poly-mb-12">
                   <a href="{{ url_for('api_download_extension') }}" id="btn-download-extension"
                     download="poly-chrome-extension.zip" class="btn btn-sm btn-primary">Download Extension (.zip)</a>
+                  {% if is_admin %}
                   <button type="button" class="btn btn-sm btn-secondary"
                     data-poly-click="copyText" data-copy-text="{{ extension_dir|e }}"
                     data-copy-toast="Extension folder path copied.">Copy Unpacked Path</button>
+                  {% endif %}
                   <button type="button" class="btn btn-sm btn-secondary" id="btn-copy-ext-page"
                     data-poly-click="copyText" data-copy-text="chrome://extensions"
                     data-copy-toast="Copied chrome://extensions — open a new tab, enable Developer mode, and load the extracted folder.">Copy chrome://extensions</button>
                 </div>
+                {% if installed_browsers %}
                 <div class="poly-row-gap-8-wrap poly-mb-12">
                   <select id="settings-browser-select" class="form-select poly-mw-220" aria-label="Select installed browser">
                     {% for br in installed_browsers %}
@@ -218,8 +222,8 @@
                   </div>
                   {% endfor %}
                 </div>
+                {% endif %}
               </div>
-              {% endif %}
             </div>
           </div>
 
@@ -921,7 +925,7 @@
     btn.disabled = true;
     btn.innerHTML = 'Testing...';
     try {
-      const res = await fetch('/api/accounts/test-all', { method: 'POST' });
+      const res = await fetch(`${ACCOUNTS_API_BASE}/test-all`, { method: 'POST' });
       const data = await res.json();
       const results = data.results || [];
       if (!results.length) {

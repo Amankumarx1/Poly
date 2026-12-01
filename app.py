@@ -606,12 +606,9 @@ def api_test_existing_account(account_id: str):
     return jsonify({"ok": ok, "message": msg}), (200 if ok else 400)
 
 
-@app.route("/api/accounts/test-all", methods=["POST"])
-@admin_required
-def api_test_all_accounts():
-    """Run live pre-flight connection probes across all active pooled accounts."""
+def _run_accounts_test_all(accounts: list[dict]) -> list[dict]:
     results = []
-    for acc in db.list_accounts():
+    for acc in accounts:
         if not acc.get("is_active"):
             continue
         ok, msg = provider_clients.test_provider_connection(
@@ -628,7 +625,14 @@ def api_test_all_accounts():
             "message": msg,
             "exhausted_remaining": acc.get("exhausted_remaining") or "",
         })
-    return jsonify({"results": results})
+    return results
+
+
+@app.route("/api/accounts/test-all", methods=["POST"])
+@admin_required
+def api_test_all_accounts():
+    """Run live pre-flight connection probes across all active pooled accounts."""
+    return jsonify({"results": _run_accounts_test_all(db.list_accounts())})
 
 
 @app.route("/api/providers/test", methods=["POST"])
@@ -725,6 +729,17 @@ def api_test_user_account(account_id: str):
         base_url=acc.get("base_url") or "",
     )
     return jsonify({"ok": ok, "message": msg}), (200 if ok else 400)
+
+
+@app.route("/api/user/accounts/test-all", methods=["POST"])
+@login_required
+@security.limiter.limit("10 per minute")
+def api_test_all_user_accounts():
+    """Run live pre-flight connection probes across the signed-in user's own active keys."""
+    user = get_current_user()
+    user_email = user["email"].strip().lower()
+    accounts = db.list_accounts(owner_email=user_email, include_shared=False)
+    return jsonify({"results": _run_accounts_test_all(accounts)})
 
 
 @app.route("/api/user/accounts/<account_id>", methods=["DELETE"])
