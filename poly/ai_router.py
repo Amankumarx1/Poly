@@ -188,6 +188,7 @@ def classify_task_intent(
     prompt: str,
     attachments: Optional[List[Dict[str, Any]]] = None,
     history: Optional[List[Dict[str, Any]]] = None,
+    user_email: str = "",
 ) -> Tuple[str, str]:
     """
     Classify the user's prompt into a task category without consuming Claude quota.
@@ -207,7 +208,7 @@ def classify_task_intent(
             "realtime_social = social trends/opinions; general = writing, math, static Q&A.\n"
             f"Prompt: {text[:400]}\nReply with only one lowercase word."
         )
-        llm_cat = call_fast_json_helper(classifier_prompt)
+        llm_cat = call_fast_json_helper(classifier_prompt, user_email=user_email)
         if llm_cat:
             cleaned = re.sub(r"[^a-z_]", "", llm_cat.strip().lower())
             if cleaned in ("coding", "browsing", "realtime_social", "general"):
@@ -222,6 +223,7 @@ def optimize_prompt_for_agent(
     target_provider: str,
     effort: str = "medium",
     optimize_enabled: bool = True,
+    user_email: str = "",
 ) -> Tuple[str, bool]:
     """
     Optimize casual user prompts into clear, structured instructions tailored
@@ -238,7 +240,7 @@ def optimize_prompt_for_agent(
         "Keep ALL technical details, constraints, and intent intact. Do NOT answer the question—output ONLY the improved prompt text, concise and ready to execute.\n\n"
         f"User request: {raw}"
     )
-    rewritten = call_fast_json_helper(rewrite_instruction)
+    rewritten = call_fast_json_helper(rewrite_instruction, user_email=user_email)
     if rewritten:
         cleaned = rewritten.strip().strip('"')
         if 10 <= len(cleaned) <= max(600, len(raw) * 4) and cleaned.lower() != raw.lower():
@@ -253,6 +255,7 @@ def classify_and_optimize_single_call(
     history: Optional[List[Dict[str, Any]]] = None,
     effort: str = "medium",
     optimize_enabled: bool = True,
+    user_email: str = "",
 ) -> Tuple[str, str, Optional[str], bool]:
     """
     Combine intent classification and prompt optimization into a single fast LLM JSON round-trip
@@ -270,7 +273,7 @@ def classify_and_optimize_single_call(
 
     skip_opt = _should_skip_optimization(raw, optimize_enabled) or bool(history)
     if skip_opt:
-        cat, reason = classify_task_intent(raw, attachments=attachments, history=history)
+        cat, reason = classify_task_intent(raw, attachments=attachments, history=history, user_email=user_email)
         return cat, reason, raw, False
 
     combined_prompt = (
@@ -283,7 +286,7 @@ def classify_and_optimize_single_call(
         "realtime_social = social trends/opinions; general = writing, math, static Q&A.\n\n"
         f"User prompt: {raw[:1200]}"
     )
-    helper_raw = call_fast_json_helper(combined_prompt)
+    helper_raw = call_fast_json_helper(combined_prompt, user_email=user_email)
     parsed = _extract_json_object(helper_raw or "")
 
     if parsed:
@@ -490,19 +493,24 @@ def _fetch_urls_from_prompt(prompt: str) -> str:
     return "[FETCHED WEBPAGE CONTENT]\n" + "\n\n".join(blocks) + "\n[END FETCHED WEBPAGE CONTENT]"
 
 
-def _get_configured_provider_candidates(ordered_providers: List[str]) -> List[Tuple[str, Dict[str, Any]]]:
+def _get_configured_provider_candidates(
+    ordered_providers: List[str],
+    user_email: str = "",
+) -> List[Tuple[str, Dict[str, Any]]]:
     """
     Build an ordered list of (provider_id, representative_account) for providers that actually
-    have active accounts in SQLite (or legacy env fallback for Claude).
+    have active accounts (caller's BYOK keys first, optional shared pool fallback).
     """
     candidates: List[Tuple[str, Dict[str, Any]]] = []
     seen = set()
+    clean_user = (user_email or "").strip().lower() or None
+    allow_env_default = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS
 
     for prov in ordered_providers:
         if prov in seen:
             continue
-        accs = db.get_active_accounts_for_pool(provider=prov)
-        if not accs and prov == "claude" and claude_manager.default_api_key and not claude_manager.default_api_key.startswith("replace_with"):
+        accs = db.get_active_accounts_for_pool(provider=prov, user_email=clean_user)
+        if not accs and allow_env_default and prov == "claude" and claude_manager.default_api_key and not claude_manager.default_api_key.startswith("replace_with"):
             accs = [{
                 "id": "default",
                 "name": "Default Claude",
@@ -517,7 +525,7 @@ def _get_configured_provider_candidates(ordered_providers: List[str]) -> List[Tu
     # Ensure any remaining active provider in DB is appended as final last-resort fallback
     for prov in Config.PROVIDER_CATALOG.keys():
         if prov not in seen:
-            accs = db.get_active_accounts_for_pool(provider=prov)
+            accs = db.get_active_accounts_for_pool(provider=prov, user_email=clean_user)
             if accs:
                 seen.add(prov)
                 candidates.append((prov, accs[0]))
@@ -598,7 +606,7 @@ def stream_routed_completion(
 
     if forced_provider == "auto":
         if pre_optimized_override is not None:
-            category, route_reason = classify_task_intent(new_user_message, attachments=attachments, history=history)
+            category, route_reason = classify_task_intent(new_user_message, attachments=attachments, history=history, user_email=user_email)
         else:
             category, route_reason, pre_optimized, was_optimized = classify_and_optimize_single_call(
                 new_user_message,
@@ -606,6 +614,7 @@ def stream_routed_completion(
                 history=history,
                 effort=effort,
                 optimize_enabled=optimize_enabled,
+                user_email=user_email,
             )
         provider_order = routing_rules.get(category, Config.DEFAULT_ROUTING_RULES["general"])
     elif forced_provider == "usecase":
@@ -619,9 +628,9 @@ def stream_routed_completion(
         # Prioritize chosen provider, then keep category fallbacks ready only if auto-pool
         provider_order = [forced_provider] + [p for p in Config.PROVIDER_CATALOG.keys() if p != forced_provider]
 
-    candidates = _get_configured_provider_candidates(provider_order)
+    candidates = _get_configured_provider_candidates(provider_order, user_email=user_email)
     if not candidates:
-        yield f"data: {json.dumps({'type': 'error', 'message': 'No active AI providers or Claude accounts configured. Add Gemini/Groq/Claude credentials in Settings or launch a Chrome profile.'})}\n\n"
+        yield f"data: {json.dumps({'type': 'error', 'message': 'No active AI providers or API keys configured. Add your own Gemini/Groq/Claude key in Settings.'})}\n\n"
         return
 
     primary_provider = candidates[0][0]
@@ -637,6 +646,7 @@ def stream_routed_completion(
             target_provider=primary_provider,
             effort=effort,
             optimize_enabled=optimize_enabled,
+            user_email=user_email,
         )
 
     stored_optimized = optimized_prompt if was_optimized else ""
@@ -708,6 +718,7 @@ def stream_routed_completion(
                     emit_error=not has_more_providers,
                     compare_group_id=compare_group_id,
                     client_label=client_label,
+                    user_email=user_email,
                 )
                 return
 

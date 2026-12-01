@@ -17,13 +17,13 @@ application = app
 if __name__ == "__main__":
     port = int(os.getenv("PORT", Config.PORT))
     host = os.getenv("HOST", Config.HOST)
-    threads = int(os.getenv("WAITRESS_THREADS", 8))
+    threads = int(os.getenv("WAITRESS_THREADS", 32))
     
     from waitress import serve
     print(f"============================================================")
     print(f" Poly Production Server (Waitress WSGI)")
     print(f" Listening on http://{host}:{port}")
-    print(f" Worker threads: {threads} | Channel timeout: 120s")
+    print(f" Worker threads: {threads} | Connection limit: 512 | Timeout: 180s")
     print(f" Logs writing to: {Config.LOG_FILE}")
     print(f"============================================================")
     # ident="" suppresses the "Server: waitress" response header (reduces fingerprinting)
@@ -33,8 +33,8 @@ if __name__ == "__main__":
             app,
             listen=f"127.0.0.1:{port} [::1]:{port}",
             threads=threads,
-            channel_timeout=120,
-            connection_limit=128,
+            channel_timeout=180,
+            connection_limit=512,
             max_request_header_size=16384,
             max_request_body_size=12582912,
             cleanup_interval=10,
@@ -46,8 +46,8 @@ if __name__ == "__main__":
             host=host,
             port=port,
             threads=threads,
-            channel_timeout=120,
-            connection_limit=128,
+            channel_timeout=180,
+            connection_limit=512,
             max_request_header_size=16384,
             max_request_body_size=12582912,
             cleanup_interval=10,

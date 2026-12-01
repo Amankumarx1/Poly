@@ -656,7 +656,9 @@
   data-stats="{{ stats|tojson|forceescape }}"
   data-provider-catalog="{{ provider_catalog|tojson|forceescape }}"
   data-routing-rules="{{ routing_rules|tojson|forceescape }}"
-  data-installed-browsers="{{ installed_browsers|tojson|forceescape }}"></div>
+  data-installed-browsers="{{ installed_browsers|tojson|forceescape }}"
+  data-accounts-api-base="{{ '/api/accounts' if is_admin else '/api/user/accounts' }}"
+  data-providers-test-url="{{ '/api/providers/test' if is_admin else '/api/user/providers/test' }}"></div>
 <script nonce="{{ csp_nonce }}">
   const _cfgDs = (document.getElementById('poly-settings-config-data') || {}).dataset || {};
   const _parseCfg = (raw, fb) => { try { return raw ? JSON.parse(raw) : fb; } catch (_) { return fb; } };
@@ -664,6 +666,8 @@
   const PROVIDER_CATALOG = _parseCfg(_cfgDs.providerCatalog, {});
   const EXISTING_ROUTING_RULES = _parseCfg(_cfgDs.routingRules, {});
   const INSTALLED_BROWSERS = _parseCfg(_cfgDs.installedBrowsers, []);
+  const ACCOUNTS_API_BASE = _cfgDs.accountsApiBase || '/api/accounts';
+  const PROVIDERS_TEST_URL = _cfgDs.providersTestUrl || '/api/providers/test';
 
   let activeSettingsTab = 'providers-section';
   const SETTINGS_TABS = ['providers-section', 'usage-section', 'gateway-section', 'security-section', 'routing-section', 'pricing-section'];
@@ -882,7 +886,7 @@
     btn.disabled = true;
     statusEl.textContent = 'Testing connection...';
     try {
-      const res = await fetch('/api/providers/test', {
+      const res = await fetch(PROVIDERS_TEST_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider, api_key, model, base_url })
@@ -901,7 +905,7 @@
     btn.disabled = true;
     btn.innerHTML = '...';
     try {
-      const res = await fetch(`/api/accounts/${id}/test`, { method: 'POST' });
+      const res = await fetch(`${ACCOUNTS_API_BASE}/${id}/test`, { method: 'POST' });
       const data = await res.json();
       window.PolyUI.toast(data.message || 'Check finished.', data.ok ? 'success' : 'error');
     } catch (err) {
@@ -1008,7 +1012,7 @@
     const submitBtn = document.getElementById('btn-submit-add-acc');
     if (submitBtn) submitBtn.disabled = true;
     try {
-      const res = await fetch('/api/accounts', {
+      const res = await fetch(ACCOUNTS_API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider, name, api_key: key, default_model, base_url, monthly_budget: budget })
@@ -1047,7 +1051,7 @@
     const submitBtn = document.getElementById('btn-submit-edit-acc');
     if (submitBtn) submitBtn.disabled = true;
     try {
-      const res = await fetch(`/api/accounts/${id}`, {
+      const res = await fetch(`${ACCOUNTS_API_BASE}/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1067,7 +1071,7 @@
 
   async function toggleAccountActive(id, isActive, chkEl) {
     try {
-      const res = await fetch(`/api/accounts/${id}`, {
+      const res = await fetch(`${ACCOUNTS_API_BASE}/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_active: isActive })
@@ -1092,7 +1096,7 @@
     });
     if (!ok) return;
     try {
-      const res = await fetch(`/api/accounts/${id}`, { method: 'DELETE' });
+      const res = await fetch(`${ACCOUNTS_API_BASE}/${id}`, { method: 'DELETE' });
       if (res.ok) window.location.reload();
       else {
         const data = await res.json().catch(() => ({}));

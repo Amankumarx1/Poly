@@ -13,6 +13,7 @@ Covers:
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -26,12 +27,51 @@ import time
 from collections import deque
 from functools import wraps
 from pathlib import Path
-from typing import Callable, Deque, Dict, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
+import requests
 from flask import current_app, g, jsonify, request, session
 
 logger = logging.getLogger("security")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Optional Shared Upstash Redis REST Backend (for Multi-Instance / Serverless)
+# ──────────────────────────────────────────────────────────────────────────────
+
+_UPSTASH_LOCK = threading.Lock()
+_UPSTASH_SESSION: Optional[requests.Session] = None
+
+
+def _get_upstash_creds() -> Tuple[str, str]:
+    url = (os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL") or "").strip().rstrip("/")
+    tok = (os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN") or "").strip()
+    return url, tok
+
+
+def _upstash_pipeline(commands: list[list[Any]]) -> Optional[list[Dict[str, Any]]]:
+    url, tok = _get_upstash_creds()
+    if not (url and tok):
+        return None
+    global _UPSTASH_SESSION
+    with _UPSTASH_LOCK:
+        if _UPSTASH_SESSION is None:
+            _UPSTASH_SESSION = requests.Session()
+    try:
+        r = _UPSTASH_SESSION.post(
+            f"{url}/pipeline",
+            headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+            json=commands,
+            timeout=1.5,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, list):
+                return data
+    except Exception as exc:
+        logger.debug("Upstash Redis pipeline unavailable (falling back to local memory): %s", exc)
+    return None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -62,7 +102,7 @@ def _parse_rate_rule(rule_str: str) -> list[Tuple[int, int]]:
 
 
 class SlidingWindowLimiter:
-    """In-memory, thread-safe per-IP sliding-window rate limiter with zero external deps."""
+    """Thread-safe sliding-window rate limiter with optional shared Upstash Redis store."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -72,8 +112,7 @@ class SlidingWindowLimiter:
         """No-op compatibility hook for Flask app initialization."""
         app.extensions["personal_claude_limiter"] = self
 
-    def check(self, bucket: str, limit_count: int, window_seconds: int) -> Tuple[bool, int]:
-        """Record a hit and return (allowed, retry_after_seconds)."""
+    def _check_local(self, bucket: str, limit_count: int, window_seconds: int) -> Tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
@@ -93,6 +132,27 @@ class SlidingWindowLimiter:
                 for k in stale[:512]:
                     self._hits.pop(k, None)
             return True, 0
+
+    def check(self, bucket: str, limit_count: int, window_seconds: int) -> Tuple[bool, int]:
+        """Record a hit and return (allowed, retry_after_seconds)."""
+        if window_seconds <= 0:
+            window_seconds = 60
+        url, tok = _get_upstash_creds()
+        if url and tok:
+            win_slot = int(time.time() // window_seconds)
+            rkey = f"poly:rl:{hashlib.sha256(bucket.encode('utf-8')).hexdigest()[:24]}:{win_slot}"
+            res = _upstash_pipeline([
+                ["INCR", rkey],
+                ["EXPIRE", rkey, window_seconds + 2, "NX"],
+                ["TTL", rkey],
+            ])
+            if res and len(res) >= 3 and "result" in res[0]:
+                count = int(res[0]["result"] or 0)
+                ttl_val = int(res[2].get("result") or window_seconds)
+                if count > limit_count:
+                    return False, max(1, ttl_val)
+                return True, 0
+        return self._check_local(bucket, limit_count, window_seconds)
 
     def limit(self, rule_str: str) -> Callable:
         """Decorator enforcing sliding-window rate limits per client IP and endpoint."""
@@ -144,8 +204,45 @@ ATTEMPT_WINDOW_SECONDS = 300
 _GLOBAL_AUTH_KEY = "__global_auth_lockout__"
 
 
+def _bf_redis_key(key: str) -> str:
+    return f"poly:bf:{hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]}"
+
+
+def _bf_redis_get(keys: list[str]) -> Optional[Dict[str, Tuple[int, float]]]:
+    url, tok = _get_upstash_creds()
+    if not (url and tok):
+        return None
+    res = _upstash_pipeline([["GET", _bf_redis_key(k)] for k in keys])
+    if not res or len(res) != len(keys):
+        return None
+    out: Dict[str, Tuple[int, float]] = {}
+    for k, item in zip(keys, res):
+        raw = item.get("result") if isinstance(item, dict) else None
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                out[k] = (int(parsed.get("c", 0)), float(parsed.get("t", 0.0)))
+                continue
+            except Exception:
+                pass
+        out[k] = (0, 0.0)
+    return out
+
+
 def record_failed_login(ip: str) -> None:
     """Record one failed login attempt with per-IP exponential backoff tracking."""
+    now_wall = time.time()
+    r_state = _bf_redis_get([ip, _GLOBAL_AUTH_KEY])
+    if r_state is not None:
+        cmds: list[list[Any]] = []
+        for key in (ip, _GLOBAL_AUTH_KEY):
+            count, first_ts = r_state.get(key, (0, now_wall))
+            if first_ts <= 0 or now_wall - first_ts > LOGIN_LOCKOUT_SECONDS:
+                count, first_ts = 0, now_wall
+            next_val = json.dumps({"c": count + 1, "t": now_wall if count >= 3 else first_ts})
+            cmds.append(["SET", _bf_redis_key(key), next_val, "EX", LOGIN_LOCKOUT_SECONDS + 60])
+        _upstash_pipeline(cmds)
+
     with _lock:
         now = time.monotonic()
         for key in (ip, _GLOBAL_AUTH_KEY):
@@ -157,6 +254,21 @@ def record_failed_login(ip: str) -> None:
 
 def is_login_blocked(ip: str) -> bool:
     """Return True if IP exponential backoff or global spray guard is currently active."""
+    r_state = _bf_redis_get([ip, _GLOBAL_AUTH_KEY])
+    if r_state is not None:
+        now_wall = time.time()
+        ip_cnt, ip_ts = r_state.get(ip, (0, 0.0))
+        if ip_cnt >= 3:
+            backoff = min(LOGIN_LOCKOUT_SECONDS, 2 ** min(10, ip_cnt - 2))
+            if now_wall - ip_ts < backoff:
+                return True
+        g_cnt, g_ts = r_state.get(_GLOBAL_AUTH_KEY, (0, 0.0))
+        if g_cnt >= MAX_GLOBAL_LOGIN_ATTEMPTS:
+            if now_wall - g_ts < 60:
+                return True
+            _upstash_pipeline([["DEL", _bf_redis_key(_GLOBAL_AUTH_KEY)]])
+        return False
+
     with _lock:
         now = time.monotonic()
         ip_cnt, ip_ts = _failed_attempts.get(ip, (0, 0.0))
@@ -174,6 +286,9 @@ def is_login_blocked(ip: str) -> bool:
 
 def clear_failed_logins(ip: str) -> None:
     """Clear login-failure record after a successful login."""
+    url, tok = _get_upstash_creds()
+    if url and tok:
+        _upstash_pipeline([["DEL", _bf_redis_key(ip)], ["DEL", _bf_redis_key(_GLOBAL_AUTH_KEY)]])
     with _lock:
         _failed_attempts.pop(ip, None)
         _failed_attempts.pop(_GLOBAL_AUTH_KEY, None)
@@ -181,6 +296,9 @@ def clear_failed_logins(ip: str) -> None:
 
 def get_attempt_count(ip: str) -> int:
     """Return the current failed-login count for the given IP."""
+    r_state = _bf_redis_get([ip])
+    if r_state is not None:
+        return r_state.get(ip, (0, 0.0))[0]
     with _lock:
         count, _ = _failed_attempts.get(ip, (0, 0.0))
         return count

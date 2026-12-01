@@ -435,7 +435,8 @@
   async function refreshAccountDropdown() {
     if (!elements.accountSelect) return;
     try {
-      const res = await fetch('/api/accounts');
+      const url = elements.accountSelect.dataset.accountsUrl || '/api/accounts';
+      const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
       const accounts = data.accounts || [];

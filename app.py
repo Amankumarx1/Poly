@@ -266,7 +266,11 @@ def inject_global_template_vars() -> Dict[str, Any]:
     accounts = db.list_accounts() if (user and is_admin) else []
     safe_accounts = [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")} for a in accounts]
     window_5h = db.summarize_window_5h(safe_accounts) if (user and is_admin) else {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "requests": 0, "refresh_text": "Ready", "refresh_secs": 0, "reset_epoch": 0, "elapsed_pct": 0.0}
-    raw_all_accounts = db.list_accounts() if user else []
+    raw_all_accounts = (
+        db.list_accounts(owner_email=user["email"], include_shared=Config.ALLOW_SHARED_POOL_FOR_USERS)
+        if user
+        else []
+    )
     active_providers = sorted({a.get("provider", "claude") for a in raw_all_accounts if a.get("is_active")})
     expose_local_browsers = bool(user and is_admin and not Config.PUBLIC_MODE)
     installed_browsers = chrome_launcher.list_installed_browsers() if expose_local_browsers else []
@@ -279,6 +283,8 @@ def inject_global_template_vars() -> Dict[str, Any]:
         "current_user": user,
         "is_admin": is_admin,
         "public_mode": Config.PUBLIC_MODE,
+        "allow_user_byok": Config.ALLOW_USER_BYOK,
+        "allow_shared_pool_for_users": Config.ALLOW_SHARED_POOL_FOR_USERS,
         "csrf_token": security.generate_csrf_token(),
         "csp_nonce": security.get_csp_nonce(),
         "vendor_sri": security.VENDOR_SRI,
@@ -287,7 +293,7 @@ def inject_global_template_vars() -> Dict[str, Any]:
         "available_models": list(pricing_map.values()),
         "accounts": safe_accounts,
         "active_account_count": len([a for a in raw_all_accounts if a["is_active"]]),
-        "api_configured": claude_manager.is_configured(),
+        "api_configured": claude_manager.is_configured(user_email=user["email"] if user else None),
         "installed_browsers": installed_browsers,
         "chrome_profiles": chrome_profiles,
         "chrome_available": chrome_available,
@@ -338,11 +344,14 @@ def chat_view():
 
     pricing_map = db.get_model_pricing_dict()
     fallback_chain = db.get_fallback_chain()
-    accounts = (
-        [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")} for a in db.list_accounts()]
-        if is_admin_user(user)
-        else []
-    )
+    accounts = [
+        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
+        for a in (
+            db.list_accounts()
+            if is_admin_user(user)
+            else db.list_accounts(owner_email=user_email, include_shared=False)
+        )
+    ]
     active_project_id = (active_conv.get("project_id") if active_conv else req_project_id) or ""
     active_project = db.get_project(active_project_id, user_email) if active_project_id else None
 
@@ -403,11 +412,14 @@ def settings_view():
     budget_info = db.check_budget_status() if admin else None
     pricing_map = db.get_model_pricing_dict()
     fallback_chain = db.get_fallback_chain()
-    accounts = (
-        [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")} for a in db.list_accounts()]
-        if admin
-        else []
-    )
+    accounts = [
+        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
+        for a in (
+            db.list_accounts()
+            if admin
+            else db.list_accounts(owner_email=user["email"], include_shared=False)
+        )
+    ]
     gateway_info = _probe_gateway_status() if admin else {"online": False, "url": "", "port": 0, "masked_key": "", "active_claude_accounts": 0, "active_providers": [], "recent_logs": []}
     stats = db.get_dashboard_stats(user_email=None if admin else user["email"])
 
@@ -489,42 +501,79 @@ def api_sync_accounts_5h():
     })
 
 
-@app.route("/api/accounts", methods=["POST"])
-@admin_required
-@security.limiter.limit("30 per minute")
-def api_add_account():
-    data = request.get_json() or {}
+def _parse_and_validate_new_account(data: dict) -> tuple[dict | None, tuple | None]:
+    """Validate and sanitize new AI account / BYOK credential payload."""
     name = security.sanitise_text((data.get("name") or "").strip(), 100)
     api_key = (data.get("api_key") or "").strip()
     try:
         budget = float(data.get("monthly_budget", 5.0))
     except (TypeError, ValueError):
-        return jsonify({"error": "Invalid monthly_budget value."}), 400
+        return None, (jsonify({"error": "Invalid monthly_budget value."}), 400)
     provider = security.sanitise_text((data.get("provider") or "claude").strip().lower(), 30)
     default_model = security.sanitise_text((data.get("default_model") or "").strip(), 100)
     base_url = (data.get("base_url") or "").strip()
     role_tags = security.sanitise_text((data.get("role_tags") or "").strip(), 200)
 
     if not name or not api_key:
-        return jsonify({"error": "Account name and API key are required."}), 400
+        return None, (jsonify({"error": "Account name and API key are required."}), 400)
 
     ok_url, url_err = security.validate_provider_base_url(base_url)
     if not ok_url:
-        return jsonify({"error": url_err}), 400
+        return None, (jsonify({"error": url_err}), 400)
 
-    # Validate budget range
     if not (0.0 <= budget <= 1000.0):
-        return jsonify({"error": "Monthly budget must be between $0 and $1000."}), 400
+        return None, (jsonify({"error": "Monthly budget must be between $0 and $1000."}), 400)
 
-    acc_id = db.add_account(
-        name=name,
-        api_key=api_key,
-        monthly_budget=budget,
-        provider=provider,
-        default_model=default_model,
-        base_url=base_url,
-        role_tags=role_tags,
-    )
+    return {
+        "name": name,
+        "api_key": api_key,
+        "monthly_budget": budget,
+        "provider": provider,
+        "default_model": default_model,
+        "base_url": base_url,
+        "role_tags": role_tags,
+    }, None
+
+
+def _parse_and_validate_account_patch(data: dict) -> tuple[dict | None, tuple | None]:
+    """Validate and sanitize partial AI account / BYOK update payload."""
+    clean_base_url = None
+    if "base_url" in data and data["base_url"] is not None:
+        clean_base_url = str(data["base_url"]).strip()
+        ok_url, url_err = security.validate_provider_base_url(clean_base_url)
+        if not ok_url:
+            return None, (jsonify({"error": url_err}), 400)
+
+    clean_budget = None
+    if "monthly_budget" in data and data["monthly_budget"] is not None:
+        try:
+            clean_budget = float(data["monthly_budget"])
+        except (TypeError, ValueError):
+            return None, (jsonify({"error": "Invalid monthly_budget value."}), 400)
+        if not (0.0 <= clean_budget <= 1000.0):
+            return None, (jsonify({"error": "Monthly budget must be between $0 and $1000."}), 400)
+
+    return {
+        "name": security.sanitise_text(data["name"], 100) if data.get("name") is not None else None,
+        "api_key": str(data["api_key"]).strip() if data.get("api_key") is not None else None,
+        "monthly_budget": clean_budget,
+        "is_active": data.get("is_active"),
+        "provider": security.sanitise_text(str(data["provider"]).strip().lower(), 30) if data.get("provider") is not None else None,
+        "default_model": security.sanitise_text(data["default_model"], 100) if data.get("default_model") is not None else None,
+        "base_url": clean_base_url,
+        "role_tags": security.sanitise_text(data["role_tags"], 200) if data.get("role_tags") is not None else None,
+    }, None
+
+
+@app.route("/api/accounts", methods=["POST"])
+@admin_required
+@security.limiter.limit("30 per minute")
+def api_add_account():
+    data = request.get_json() or {}
+    parsed, err = _parse_and_validate_new_account(data)
+    if err:
+        return err
+    acc_id = db.add_account(**parsed)
     return jsonify({"success": True, "account_id": acc_id}), 201
 
 
@@ -532,33 +581,10 @@ def api_add_account():
 @admin_required
 def api_update_account(account_id: str):
     data = request.get_json() or {}
-    clean_base_url = None
-    if "base_url" in data and data["base_url"] is not None:
-        clean_base_url = str(data["base_url"]).strip()
-        ok_url, url_err = security.validate_provider_base_url(clean_base_url)
-        if not ok_url:
-            return jsonify({"error": url_err}), 400
-
-    clean_budget = None
-    if "monthly_budget" in data and data["monthly_budget"] is not None:
-        try:
-            clean_budget = float(data["monthly_budget"])
-        except (TypeError, ValueError):
-            return jsonify({"error": "Invalid monthly_budget value."}), 400
-        if not (0.0 <= clean_budget <= 1000.0):
-            return jsonify({"error": "Monthly budget must be between $0 and $1000."}), 400
-
-    success = db.update_account(
-        account_id=account_id,
-        name=security.sanitise_text(data["name"], 100) if data.get("name") is not None else None,
-        api_key=str(data["api_key"]).strip() if data.get("api_key") is not None else None,
-        monthly_budget=clean_budget,
-        is_active=data.get("is_active"),
-        provider=security.sanitise_text(str(data["provider"]).strip().lower(), 30) if data.get("provider") is not None else None,
-        default_model=security.sanitise_text(data["default_model"], 100) if data.get("default_model") is not None else None,
-        base_url=clean_base_url,
-        role_tags=security.sanitise_text(data["role_tags"], 200) if data.get("role_tags") is not None else None,
-    )
+    parsed, err = _parse_and_validate_account_patch(data)
+    if err:
+        return err
+    success = db.update_account(account_id=account_id, **parsed)
     return jsonify({"success": success})
 
 
@@ -625,6 +651,108 @@ def api_test_provider_credentials():
 def api_delete_account(account_id: str):
     success = db.delete_account(account_id)
     return jsonify({"success": success})
+
+
+# ==========================================
+# API: User BYOK Accounts (Per-User Scoped)
+# ==========================================
+
+@app.route("/api/user/accounts", methods=["GET"])
+@login_required
+def api_list_user_accounts():
+    user = get_current_user()
+    if not Config.ALLOW_USER_BYOK:
+        return jsonify({"accounts": [], "byok_enabled": False})
+    user_email = user["email"].strip().lower()
+    accounts = [
+        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
+        for a in db.list_accounts(owner_email=user_email, include_shared=False)
+    ]
+    return jsonify({"accounts": accounts, "byok_enabled": True})
+
+
+@app.route("/api/user/accounts", methods=["POST"])
+@login_required
+@security.limiter.limit("30 per minute")
+def api_add_user_account():
+    if not Config.ALLOW_USER_BYOK:
+        return jsonify({"error": "Personal API keys (BYOK) are disabled on this workspace."}), 403
+    user = get_current_user()
+    user_email = user["email"].strip().lower()
+    existing = db.list_accounts(owner_email=user_email, include_shared=False)
+    if len(existing) >= 20:
+        return jsonify({"error": "Personal key limit reached (max 20 per user)."}), 400
+    data = request.get_json() or {}
+    parsed, err = _parse_and_validate_new_account(data)
+    if err:
+        return err
+    acc_id = db.add_account(owner_email=user_email, **parsed)
+    return jsonify({"success": True, "account_id": acc_id}), 201
+
+
+@app.route("/api/user/accounts/<account_id>", methods=["PATCH"])
+@login_required
+def api_update_user_account(account_id: str):
+    if not Config.ALLOW_USER_BYOK:
+        return jsonify({"error": "Personal API keys (BYOK) are disabled on this workspace."}), 403
+    user = get_current_user()
+    acc = db.get_account(account_id)
+    if not acc or acc.get("owner_email") != user["email"].strip().lower():
+        return jsonify({"error": "Account not found."}), 404
+    data = request.get_json() or {}
+    parsed, err = _parse_and_validate_account_patch(data)
+    if err:
+        return err
+    success = db.update_account(account_id=account_id, **parsed)
+    return jsonify({"success": success})
+
+
+@app.route("/api/user/accounts/<account_id>/test", methods=["POST"])
+@login_required
+@security.limiter.limit("20 per minute")
+def api_test_user_account(account_id: str):
+    user = get_current_user()
+    acc = db.get_account(account_id)
+    if not acc or acc.get("owner_email") != user["email"].strip().lower():
+        return jsonify({"ok": False, "message": "Account not found."}), 404
+    ok, msg = provider_clients.test_provider_connection(
+        provider=acc.get("provider") or "claude",
+        api_key=acc["api_key"],
+        model=acc.get("default_model") or "",
+        base_url=acc.get("base_url") or "",
+    )
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 400)
+
+
+@app.route("/api/user/accounts/<account_id>", methods=["DELETE"])
+@login_required
+def api_delete_user_account(account_id: str):
+    user = get_current_user()
+    acc = db.get_account(account_id)
+    if not acc or acc.get("owner_email") != user["email"].strip().lower():
+        return jsonify({"error": "Account not found."}), 404
+    success = db.delete_account(account_id)
+    return jsonify({"success": success})
+
+
+@app.route("/api/user/providers/test", methods=["POST"])
+@login_required
+@security.limiter.limit("20 per minute")
+def api_test_user_provider_credentials():
+    if not Config.ALLOW_USER_BYOK:
+        return jsonify({"ok": False, "message": "Personal API keys (BYOK) are disabled."}), 403
+    data = request.get_json() or {}
+    provider = (data.get("provider") or "claude").strip().lower()
+    api_key = (data.get("api_key") or "").strip()
+    model = (data.get("model") or "").strip()
+    base_url = (data.get("base_url") or "").strip()
+    if not api_key:
+        return jsonify({"ok": False, "message": "API key is required to test."}), 400
+    ok_url, url_err = security.validate_provider_base_url(base_url)
+    if not ok_url:
+        return jsonify({"ok": False, "message": url_err}), 400
+    ok, msg = provider_clients.test_provider_connection(provider=provider, api_key=api_key, model=model, base_url=base_url)
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 400)
 
 
 @app.route("/api/extension/download", methods=["GET"])

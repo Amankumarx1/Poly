@@ -30,7 +30,9 @@ services:
     environment:
       - PORT=5000
       - FLASK_ENV=production
-      - WAITRESS_THREADS=8
+      - WAITRESS_THREADS=32
+      - GUNICORN_WORKERS=2
+      - GUNICORN_CONNECTIONS=500
       - GATEWAY_URL=http://custom-gateway:8787
     depends_on:
       - custom-gateway

@@ -25,5 +25,5 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')" || exit 1
 
-# Launch with Waitress (or Gunicorn on Linux)
-CMD ["python", "wsgi.py"]
+# Launch with Gunicorn + gevent async workers so hundreds of concurrent SSE streams never block
+CMD ["sh", "-c", "exec gunicorn --worker-class gevent --workers ${GUNICORN_WORKERS:-2} --worker-connections ${GUNICORN_CONNECTIONS:-500} --timeout 180 --bind 0.0.0.0:${PORT:-5000} wsgi:app"]

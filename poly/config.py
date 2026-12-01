@@ -188,7 +188,25 @@ class Config:
         if email.strip()
     ]
 
-    # Database (resolve relative paths inside writable RUNTIME_DATA_DIR on read-only serverless hosts)
+    # Database: Managed Postgres (Neon/Supabase/RDS) when DATABASE_URL/POSTGRES_URL is set, else local SQLite
+    DATABASE_URL = (
+        os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or os.getenv("POSTGRES_PRISMA_URL")
+        or ""
+    ).strip()
+    DB_BACKEND = "postgres" if DATABASE_URL.startswith(("postgres://", "postgresql://")) else "sqlite"
+
+    # Shared Redis rate-limit / auth-lockout store (Upstash REST API works cleanly in serverless too)
+    UPSTASH_REDIS_REST_URL = (os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL") or "").strip().rstrip("/")
+    UPSTASH_REDIS_REST_TOKEN = (os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN") or "").strip()
+    REDIS_URL = (os.getenv("REDIS_URL") or "").strip()
+
+    # Multi-user BYOK & shared pool controls
+    ALLOW_USER_BYOK = os.getenv("ALLOW_USER_BYOK", "true").lower() != "false"
+    ALLOW_SHARED_POOL_FOR_USERS = os.getenv("ALLOW_SHARED_POOL_FOR_USERS", "true").lower() != "false"
+
+    # SQLite fallback path (resolve relative paths inside writable RUNTIME_DATA_DIR on read-only serverless hosts)
     _raw_db_path = (os.getenv("DATABASE_PATH") or "").strip()
     if _raw_db_path:
         _db_candidate = Path(_raw_db_path)

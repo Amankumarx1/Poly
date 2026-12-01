@@ -43,7 +43,7 @@
         </select>
 
         <!-- Auto-Pool Selector Pill -->
-        <select id="chat-account-select" class="topbar-pill-select" title="Active Account / Load Balancing Pool" aria-label="Active Account Pool">
+        <select id="chat-account-select" class="topbar-pill-select" data-accounts-url="{{ '/api/accounts' if is_admin else '/api/user/accounts' }}" title="Active Account / Load Balancing Pool" aria-label="Active Account Pool">
           <option value="auto">✦ Auto-Pool (Smart)</option>
           {% for acc in accounts %}
           {% if acc.is_active %}

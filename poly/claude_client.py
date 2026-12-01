@@ -144,10 +144,15 @@ class ClaudeClientManager:
             self._cached_clients[cache_key] = anthropic.Anthropic(**client_kwargs)
         return self._cached_clients[cache_key]
 
-    def is_configured(self) -> bool:
-        accounts = db.list_accounts()
+    def is_configured(self, user_email: Optional[str] = None) -> bool:
+        if user_email is not None:
+            accounts = db.list_accounts(owner_email=user_email, include_shared=Config.ALLOW_SHARED_POOL_FOR_USERS)
+        else:
+            accounts = db.list_accounts()
         if any(a["is_active"] and a["api_key"] for a in accounts):
             return True
+        if user_email and not Config.ALLOW_SHARED_POOL_FOR_USERS:
+            return False
         return bool(self.default_api_key and not self.default_api_key.startswith("replace_with"))
 
     def _get_web_session(self, session_key: Optional[str]):
@@ -719,6 +724,7 @@ class ClaudeClientManager:
         emit_error: bool = True,
         compare_group_id: str = "",
         client_label: str = "",
+        user_email: str = "",
     ) -> Generator[str, None, None]:
         """
         Executes streaming chat response with:
@@ -727,8 +733,8 @@ class ClaudeClientManager:
         - Direct support for free Web Session Keys (sk-ant-sid...)
         - Server-Sent Events formatting
         """
-        if not self.is_configured():
-            yield f"data: {json.dumps({'type': 'error', 'message': 'No Claude API keys are configured. Add your 4 Chrome profile keys in Settings or sync via the Chrome extension.'})}\n\n"
+        if not self.is_configured(user_email=user_email or None):
+            yield f"data: {json.dumps({'type': 'error', 'message': 'No Claude API keys are configured. Add your API key / profile keys in Settings or sync via the Chrome extension.'})}\n\n"
             return
 
         active_requested_model = resolve_model_id(requested_model or "claude-sonnet-5-5")
@@ -745,12 +751,19 @@ class ClaudeClientManager:
             except Exception:
                 pass
 
-        # 2. Candidate Accounts Pool Selection (strictly Claude accounts, zero internal credit/token caps)
-        all_accounts = [a for a in db.list_accounts() if a.get("provider", "claude") == "claude"]
+        # 2. Candidate Accounts Pool Selection (user BYOK keys prioritized, optional shared pool fallback)
+        clean_user = (user_email or "").strip().lower()
+        all_accounts = [
+            a for a in db.list_accounts(
+                owner_email=clean_user if clean_user else "",
+                include_shared=Config.ALLOW_SHARED_POOL_FOR_USERS if clean_user else True,
+            )
+            if a.get("provider", "claude") == "claude"
+        ]
         candidate_accounts = []
 
         if requested_account_id and requested_account_id not in ("auto", "pool", ""):
-            # User specifically chose one account
+            # User specifically chose one account (only allowed if owned by caller or shared pool)
             chosen = next((a for a in all_accounts if a["id"] == requested_account_id and a["is_active"]), None)
             if chosen:
                 candidate_accounts.append(chosen)
@@ -759,8 +772,8 @@ class ClaudeClientManager:
                 if a["is_active"] and a["id"] != requested_account_id:
                     candidate_accounts.append(a)
         else:
-            # Auto-Pool Mode: priority order (Profile 1, Profile 2, etc.)
-            candidate_accounts = db.get_active_accounts_for_pool(provider="claude")
+            # Auto-Pool Mode: user's personal keys first, then shared pool
+            candidate_accounts = db.get_active_accounts_for_pool(provider="claude", user_email=clean_user or None)
 
             # Conversation Affinity: stick to the Claude account already answering this conversation!
             conv_last_acc_id = None
@@ -776,11 +789,12 @@ class ClaudeClientManager:
                     candidate_accounts.remove(matching)
                     candidate_accounts.insert(0, matching)
 
-        # Fallback to any active account in DB
+        # Fallback to any active allowed account in DB
         if not candidate_accounts:
             candidate_accounts = [a for a in all_accounts if a["is_active"]]
 
-        if not candidate_accounts and self.default_api_key and not self.default_api_key.startswith("replace_with"):
+        allow_env_default = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS
+        if not candidate_accounts and allow_env_default and self.default_api_key and not self.default_api_key.startswith("replace_with"):
             candidate_accounts = [{
                 "id": "default",
                 "name": "Default Account",

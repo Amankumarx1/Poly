@@ -404,13 +404,13 @@ openai_compatible_adapter = OpenAICompatibleAdapter()
 gemini_adapter = GeminiAdapter()
 
 
-def call_fast_json_helper(prompt: str) -> Optional[str]:
+def call_fast_json_helper(prompt: str, user_email: str = "") -> Optional[str]:
     """
     Calls a fast non-Claude free model (Groq or Gemini) for ambiguous intent classification
     or prompt rewriting without touching Claude quota. Returns raw text or None.
     """
     for provider in ("groq", "gemini", "openrouter", "openai"):
-        accounts = db.get_active_accounts_for_pool(provider=provider)
+        accounts = db.get_active_accounts_for_pool(provider=provider, user_email=user_email or None)
         if not accounts:
             continue
         acc = accounts[0]
