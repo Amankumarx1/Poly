@@ -201,7 +201,7 @@ def apply_security_headers(response: Response) -> Response:
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
     response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Content-Security-Policy"] = security.build_csp(
@@ -811,24 +811,63 @@ def api_test_user_provider_credentials():
     return jsonify({"ok": ok, "message": msg}), (200 if ok else 400)
 
 
+def _is_allowed_extension_origin(origin: str) -> bool:
+    """Return True when the request Origin belongs to an unpacked/installed browser extension."""
+    if not origin:
+        return False
+    allowed_ext_id = os.getenv("POLY_EXTENSION_ID", "").strip()
+    if allowed_ext_id:
+        return origin == f"chrome-extension://{allowed_ext_id}"
+    return origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")
+
+
+def _resolve_extension_app_url() -> str:
+    """Detect the external Poly workspace URL (supporting /poly subpath proxy and direct hosts)."""
+    from urllib.parse import urlparse, urlunparse
+
+    if request.headers.get("X-Poly-Subpath") == "1":
+        for hdr in ("Origin", "Referer"):
+            raw = (request.headers.get(hdr) or "").strip()
+            if raw:
+                parsed = urlparse(raw)
+                host = (parsed.hostname or "").lower()
+                if parsed.scheme in ("http", "https") and host and any(
+                    host == o or host.endswith("." + o) for o in Config.TRUSTED_PROXY_ORIGINS
+                ):
+                    return f"{parsed.scheme}://{parsed.netloc}/poly"
+        return "https://www.amankumarx1.xyz/poly"
+
+    base = (request.host_url or "http://127.0.0.1:5000").rstrip("/") + (request.script_root or "").rstrip("/")
+    parsed = urlparse(base)
+    host = (parsed.hostname or "").lower()
+    if (Config.FORCE_HTTPS or Config.IS_VERCEL) and host not in ("127.0.0.1", "localhost", "::1"):
+        base = urlunparse(parsed._replace(scheme="https")).rstrip("/")
+    return base
+
+
 @app.route("/api/extension/download", methods=["GET"])
 @login_required
 @security.limiter.limit("20 per minute")
 def api_download_extension():
-    """Package the bundled chrome-extension directory into a live .zip download."""
+    """Package the bundled chrome-extension directory into a live .zip download pre-pointed at this workspace."""
     ext_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chrome-extension")
     if not os.path.isdir(ext_dir):
         return jsonify({"error": "Chrome extension source directory not found."}), 404
 
+    default_app_url = _resolve_extension_app_url()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for root_dir, _, files in os.walk(ext_dir):
             for fname in sorted(files):
-                if fname.startswith(".") or fname.endswith((".pyc", ".pyo")):
+                if fname.startswith(".") or fname.endswith((".pyc", ".pyo")) or fname == "config.json":
                     continue
                 full_path = os.path.join(root_dir, fname)
                 rel_path = os.path.relpath(full_path, ext_dir)
                 zf.write(full_path, rel_path)
+        zf.writestr(
+            "config.json",
+            json.dumps({"default_app_url": default_app_url}, indent=2),
+        )
     buf.seek(0)
     resp = send_file(
         buf,
@@ -844,49 +883,67 @@ def api_download_extension():
 @security.limiter.limit("20 per minute")
 def api_extension_register():
     """
-    Receives profile credentials from the Chrome Extension Bridge.
-    Strictly restricted to local loopback IPs and chrome-extension:// CORS origins.
+    Receives profile/provider credentials from the Chrome Extension Bridge.
+    On public/live hosts (e.g. Vercel / amankumarx1.xyz/poly), strictly requires a
+    browser extension Origin AND a valid per-user or admin X-Poly-Ext-Token.
     """
     raw_remote = request.remote_addr or ""
-    if Config.PUBLIC_MODE or not security.is_loopback_ip(raw_remote):
-        logger.warning("Blocked extension sync in public/non-loopback mode from %s", raw_remote)
-        return jsonify({"error": "Extension registration is strictly restricted to local loopback mode."}), 403
-
-    origin = request.headers.get("Origin", "")
+    origin = (request.headers.get("Origin") or "").strip()
     sec_fetch_site = (request.headers.get("Sec-Fetch-Site") or "").strip().lower()
-    allowed_ext_id = os.getenv("POLY_EXTENSION_ID", "").strip()
-    is_ext_origin = (
-        origin == f"chrome-extension://{allowed_ext_id}"
-        if allowed_ext_id
-        else (origin.startswith("chrome-extension://") or origin.startswith("moz-extension://"))
-    )
+    is_ext_origin = _is_allowed_extension_origin(origin)
+    allow_origin = origin if is_ext_origin else "null"
+
+    def _ext_json(payload: dict, status: int = 200):
+        resp = jsonify(payload)
+        resp.headers["Access-Control-Allow-Origin"] = allow_origin
+        resp.headers["Vary"] = "Origin"
+        if is_ext_origin:
+            resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+        return resp, status
+
     if origin and not is_ext_origin:
         logger.warning("Blocked cross-origin extension registration from Origin=%s", origin)
         return jsonify({"error": "Cross-origin extension sync denied."}), 403
     if sec_fetch_site == "cross-site":
         logger.warning("Blocked cross-site Sec-Fetch-Site on extension sync")
         return jsonify({"error": "Cross-site extension sync denied."}), 403
-    allow_origin = origin if is_ext_origin else "null"
+    if (Config.PUBLIC_MODE or not security.is_loopback_ip(raw_remote)) and not is_ext_origin:
+        logger.warning("Blocked remote non-extension sync in public/non-loopback mode from %s", raw_remote)
+        return jsonify({"error": "Extension sync on live hosts requires the Poly browser extension."}), 403
 
     if request.method == "OPTIONS":
         resp = jsonify({"ok": True})
         resp.headers["Access-Control-Allow-Origin"] = allow_origin
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Poly-Ext-Token"
         resp.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
-        return resp
+        resp.headers["Vary"] = "Origin"
+        if is_ext_origin:
+            resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+        return resp, 200
 
     ext_token = (request.headers.get("X-Poly-Ext-Token") or "").strip()
     ok_tok, token_owner = db.resolve_extension_token(ext_token)
     if not ok_tok:
         logger.warning("Blocked extension sync without valid X-Poly-Ext-Token from %s", raw_remote)
         security.log_security_audit("ext_register_denied", detail="Missing or invalid X-Poly-Ext-Token")
-        resp = jsonify({"error": "Invalid or missing extension pairing token. Copy it from Settings -> Browser Extension."})
-        resp.headers["Access-Control-Allow-Origin"] = allow_origin
-        return resp, 403
+        return _ext_json({"error": "Invalid or missing extension pairing token. Copy it from Settings -> Providers or Security."}, 403)
 
     data = request.get_json() or {}
-    name = security.sanitise_text((data.get("name") or "").strip(), 80) or "Chrome Profile"
+    provider = (data.get("provider") or "claude").strip().lower()
+    if provider not in Config.PROVIDER_CATALOG:
+        return _ext_json({"error": f"Unsupported provider '{provider}'."}, 400)
+    catalog_info = Config.PROVIDER_CATALOG[provider]
+
+    name = security.sanitise_text((data.get("name") or "").strip(), 80) or ("Chrome Profile" if provider == "claude" else f"{catalog_info['short_name']} Key")
     key = (data.get("session_key") or data.get("api_key") or "").strip()
+    default_model = security.sanitise_text((data.get("default_model") or catalog_info.get("default_model") or "").strip(), 100)
+    raw_base_url = (data.get("base_url") or "").strip()
+    if raw_base_url:
+        ok_url, url_err = security.validate_provider_base_url(raw_base_url)
+        if not ok_url:
+            return _ext_json({"error": url_err}, 400)
+    final_base_url = raw_base_url or (catalog_info.get("base_url") or "")
+
     try:
         budget = float(data.get("monthly_budget", 0.0))
     except (TypeError, ValueError):
@@ -899,16 +956,14 @@ def api_extension_register():
     provided_org_uuid = security.sanitise_text((data.get("org_uuid") or "").strip(), 64)
 
     if not key or len(key) < 16 or len(key) > 4096:
-        resp = jsonify({"error": "Invalid or missing session key / API key."})
-        resp.headers["Access-Control-Allow-Origin"] = allow_origin
-        return resp, 400
+        return _ext_json({"error": "Invalid or missing session key / API key."}, 400)
 
-    # Auto-detect real account email/organization from claude.ai via Chrome-impersonated session
+    # Auto-detect real account email/organization from claude.ai for Claude web session keys
     final_name = name
     detected_email = ""
-    detected_org_uuid = provided_org_uuid
+    detected_org_uuid = provided_org_uuid if provider == "claude" else ""
     org_verified = False
-    if key.startswith("sk-ant-sid"):
+    if provider == "claude" and key.startswith("sk-ant-sid"):
         try:
             headers = {
                 "Accept": "application/json",
@@ -936,13 +991,16 @@ def api_extension_register():
 
     # Match existing account strictly inside the token owner's scope
     accounts = db.list_accounts(owner_email=token_owner, include_shared=False)
-    existing = next((a for a in accounts if a["api_key"] == key), None)
+    existing = next((a for a in accounts if a["api_key"] == key and (a.get("provider") or "claude") == provider), None)
     if not existing and detected_email:
-        existing = next((a for a in accounts if detected_email in (a.get("name") or "").lower()), None)
+        existing = next(
+            (a for a in accounts if (a.get("provider") or "claude") == provider and detected_email in (a.get("name") or "").lower()),
+            None,
+        )
 
     if existing:
-        if key.startswith("sk-ant-sid") and not is_ext_origin and not org_verified:
-            return jsonify({"error": "Unverified session key cannot overwrite existing account without extension origin."}), 403
+        if provider == "claude" and key.startswith("sk-ant-sid") and not is_ext_origin and not org_verified:
+            return _ext_json({"error": "Unverified session key cannot overwrite existing account without extension origin."}, 403)
         key_rotated = existing["api_key"] != key
         next_active = True if sync_source == "manual" else None
         db.update_account(
@@ -951,8 +1009,11 @@ def api_extension_register():
             api_key=key,
             monthly_budget=budget,
             is_active=next_active,
-            org_uuid=detected_org_uuid or None,
-            cf_cookies=cf_cookies,
+            provider=provider,
+            default_model=default_model or existing.get("default_model") or "",
+            base_url=final_base_url or existing.get("base_url") or "",
+            org_uuid=(detected_org_uuid or None) if provider == "claude" else None,
+            cf_cookies=cf_cookies if provider == "claude" else None,
         )
         if sync_source == "manual" or key_rotated:
             db.clear_account_exhaustion(existing["id"])
@@ -962,21 +1023,23 @@ def api_extension_register():
             name=final_name,
             api_key=key,
             monthly_budget=budget,
+            provider=provider,
+            default_model=default_model,
+            base_url=final_base_url,
             org_uuid=detected_org_uuid,
-            cf_cookies=cf_cookies,
+            cf_cookies=cf_cookies if provider == "claude" else None,
             owner_email=token_owner,
         )
 
-    resp = jsonify({
+    security.log_security_audit("ext_account_synced", actor=final_name, detail=f"provider={provider} source={sync_source}")
+    return _ext_json({
         "success": True,
         "account_id": acc_id,
+        "provider": provider,
         "name": final_name,
         "org_uuid": detected_org_uuid,
-        "message": f"Account '{final_name}' registered.",
-    })
-    security.log_security_audit("ext_account_synced", actor=final_name, detail=f"source={sync_source}")
-    resp.headers["Access-Control-Allow-Origin"] = allow_origin
-    return resp, 200
+        "message": f"{catalog_info['short_name']} account '{final_name}' synced.",
+    }, 200)
 
 
 # ==========================================
@@ -2230,7 +2293,13 @@ def api_logout_all_sessions():
 @security.limiter.limit("30 per minute")
 def health_check():
     # Return minimal info — never expose internal paths or detailed config to unauthenticated callers
-    return jsonify({"status": "healthy"})
+    resp = jsonify({"status": "healthy"})
+    origin = (request.headers.get("Origin") or "").strip()
+    if _is_allowed_extension_origin(origin):
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Vary"] = "Origin"
+        resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+    return resp
 
 
 @app.route("/healthz")

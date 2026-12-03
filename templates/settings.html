@@ -183,6 +183,7 @@
                 <div class="poly-row-gap-8-wrap poly-mb-12">
                   <a href="{{ url_for('api_download_extension') }}" id="btn-download-extension"
                     download="poly-chrome-extension.zip" class="btn btn-sm btn-primary">Download Extension (.zip)</a>
+                  <button type="button" class="btn btn-sm btn-secondary" id="btn-copy-ext-token-providers">Copy Pairing Token</button>
                   {% if is_admin %}
                   <button type="button" class="btn btn-sm btn-secondary"
                     data-poly-click="copyText" data-copy-text="{{ extension_dir|e }}"
@@ -583,25 +584,28 @@
         <label class="form-label" for="acc-name-input">Label / Account Name</label>
         <input type="text" id="acc-name-input" class="form-input" placeholder="e.g. Gemini Free Key or Groq Personal">
       </div>
-      {% if installed_browsers %}
       <div class="form-group budget-thresholds-info poly-mb-12" id="add-acc-browser-section">
-        <label class="form-label" for="add-acc-browser-select">Connect Using Installed Browser (claude.ai)</label>
+        <label class="form-label"{% if installed_browsers %} for="add-acc-browser-select"{% endif %}>Connect Using Chrome Extension (1-Click Sync)</label>
         <div class="poly-row-gap-8-wrap poly-mb-8">
+          <a href="{{ url_for('api_download_extension') }}" download="poly-chrome-extension.zip"
+            class="btn btn-primary btn-sm">Download Extension (.zip)</a>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-ext-token-modal">Copy Pairing Token</button>
+          {% if installed_browsers %}
           <select id="add-acc-browser-select" class="form-select" aria-label="Choose browser installed on system">
             {% for br in installed_browsers %}
             <option value="{{ br.id }}">{{ br.name }} ({{ br.profile_count }} profiles)</option>
             {% endfor %}
           </select>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-modal-create-browser-profile">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-modal-create-browser-profile">
             + Open New Browser Profile
           </button>
-          <a href="{{ url_for('api_download_extension') }}" download="poly-chrome-extension.zip"
-            class="btn btn-secondary btn-sm">Download Extension (.zip)</a>
+          {% endif %}
         </div>
-        <div id="add-acc-browser-note" class="text-muted poly-text-12 poly-mb-8"></div>
+        <div id="add-acc-browser-note" class="text-muted poly-text-12 poly-mb-8">Load the extension in chrome://extensions, paste your Pairing Token, and sync your Chrome session automatically — or paste an API key below.</div>
+        {% if installed_browsers %}
         <div id="add-acc-browser-profiles" class="poly-row-gap-8-wrap"></div>
+        {% endif %}
       </div>
-      {% endif %}
       <div class="form-group">
         <label class="form-label" for="acc-key-input">API Key / Claude Session Cookie</label>
         <input type="password" id="acc-key-input" class="form-input"
@@ -824,9 +828,9 @@
     }
     const brSection = document.getElementById('add-acc-browser-section');
     if (brSection) {
-      const showBrowser = pid === 'claude' && (INSTALLED_BROWSERS || []).length > 0;
+      const showBrowser = pid === 'claude';
       brSection.classList.toggle('poly-hidden', !showBrowser);
-      if (showBrowser) renderModalBrowserProfiles();
+      if (showBrowser && (INSTALLED_BROWSERS || []).length > 0) renderModalBrowserProfiles();
     }
     document.getElementById('add-acc-test-result').textContent = info.strengths ? `Best for: ${info.strengths}` : '';
   }
@@ -1584,6 +1588,8 @@
     bind('btn-issue-gw-client', issueGatewayClientKey);
     bind('btn-copy-one-time-gw', copyOneTimeClientKey);
     bind('btn-copy-ext-token', (el) => manageExtensionPairingToken(false, el));
+    bind('btn-copy-ext-token-providers', (el) => manageExtensionPairingToken(false, el));
+    bind('btn-copy-ext-token-modal', (el) => manageExtensionPairingToken(false, el));
     bind('btn-rotate-ext-token', (el) => manageExtensionPairingToken(true, el));
     bind('btn-logout-all-sessions', async (btn) => {
       const ok = await window.PolyUI.confirm({

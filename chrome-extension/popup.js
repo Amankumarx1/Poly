@@ -1,177 +1,234 @@
 /**
- * Poly - Chrome Profile Bridge Popup Controller
+ * Poly Chrome Extension Popup Script
  */
-
 (function () {
   'use strict';
 
-  const elements = {
-    appStatus: document.getElementById('app-status'),
-    claudeStatus: document.getElementById('claude-status'),
-    profileName: document.getElementById('profile-name'),
-    pairingToken: document.getElementById('pairing-token'),
-    btnSync: document.getElementById('btn-sync'),
-    resultMsg: document.getElementById('result-msg'),
+  const C = globalThis.PolyExtCommon;
+
+  const appUrlEl = document.getElementById('app-url');
+  const appStatusEl = document.getElementById('app-status');
+  const claudeStatusEl = document.getElementById('claude-status');
+  const tokenEl = document.getElementById('pairing-token');
+  const providerEl = document.getElementById('sync-provider');
+  const profileNameEl = document.getElementById('profile-name');
+  const apiKeyGroupEl = document.getElementById('api-key-group');
+  const apiKeyInputEl = document.getElementById('provider-api-key');
+  const syncHintEl = document.getElementById('sync-hint');
+  const btnSync = document.getElementById('btn-sync');
+  const btnOpenClaude = document.getElementById('btn-open-claude');
+  const btnOpenSettings = document.getElementById('btn-open-settings');
+  const resultMsg = document.getElementById('result-msg');
+
+  let activeSessionKey = null;
+  let activeCfCookies = {};
+  let activeOrgUuid = '';
+
+  const PROVIDER_KEY_HINTS = {
+    claude: 'Automatically fetches your active claude.ai session from this Chrome profile and links it to your Poly account.',
+    gemini: 'Connects your Google AI Studio Gemini API key directly to your Poly workspace.',
+    groq: 'Connects your Groq Cloud API key directly to your Poly workspace.',
+    openai: 'Connects your OpenAI API key directly to your Poly workspace.',
+    grok: 'Connects your xAI Grok API key directly to your Poly workspace.',
+    openrouter: 'Connects your OpenRouter API key directly to your Poly workspace.',
   };
 
-  let detectedSessionKey = null;
-  let detectedOrgUuid = '';
-
-  async function collectCloudflareCookies() {
-    const cfCookies = {};
-    try {
-      const allCookies = await chrome.cookies.getAll({ domain: 'claude.ai' });
-      for (const c of allCookies || []) {
-        if (c && c.name && c.value && (c.name === 'cf_clearance' || c.name.startsWith('__cf') || c.name.startsWith('cf_'))) {
-          cfCookies[c.name] = c.value;
-        }
-      }
-    } catch (e) {}
-    return cfCookies;
+  function showMessage(text, isOk) {
+    resultMsg.className = isOk ? 'msg msg-ok' : 'msg msg-err';
+    resultMsg.textContent = text;
   }
 
-  async function checkLocalApp() {
-    try {
-      const res = await fetch('http://localhost:5000/health', { method: 'GET' });
-      if (res.ok) {
-        elements.appStatus.textContent = 'Connected (Port 5000)';
-        elements.appStatus.className = 'badge badge-ok';
-        return true;
-      }
-    } catch (err) {}
+  function clearMessage() {
+    resultMsg.className = 'msg';
+    resultMsg.textContent = '';
+  }
 
-    elements.appStatus.textContent = 'Not Running (Port 5000)';
-    elements.appStatus.className = 'badge badge-error';
+  async function refreshWorkspaceStatus() {
+    const cleanUrl = C.normalizeWorkspaceUrl(appUrlEl.value);
+    if (!cleanUrl) {
+      appStatusEl.className = 'status-badge badge-err';
+      appStatusEl.textContent = 'No URL';
+      return false;
+    }
+    appStatusEl.className = 'status-badge badge-warn';
+    appStatusEl.textContent = 'Checking...';
+    const health = await C.checkWorkspaceHealth(cleanUrl);
+    if (health.ok) {
+      appStatusEl.className = 'status-badge badge-ok';
+      appStatusEl.textContent = 'Connected';
+      return true;
+    }
+    appStatusEl.className = 'status-badge badge-err';
+    appStatusEl.textContent = 'Offline / Unreachable';
     return false;
   }
 
   async function checkClaudeLogin() {
     try {
-      const cookie = await chrome.cookies.get({
-        url: 'https://claude.ai',
-        name: 'sessionKey',
-      });
-
-      if (cookie && cookie.value) {
-        detectedSessionKey = cookie.value;
-        elements.claudeStatus.textContent = 'Logged In';
-        elements.claudeStatus.className = 'badge badge-ok';
-
-        // Try detecting account email from organizations
-        try {
-          const orgRes = await fetch('https://claude.ai/api/organizations', { credentials: 'include' });
-          if (orgRes.ok) {
-            const orgs = await orgRes.json();
-            if (orgs && orgs.length > 0) {
-              if (orgs[0].uuid) {
-                detectedOrgUuid = orgs[0].uuid;
-                await chrome.storage.local.set({ org_uuid: detectedOrgUuid });
-              }
-              if (orgs[0].name) {
-                const detectedName = orgs[0].name.replace(/'s Organization/i, '').trim();
-                if (detectedName && !elements.profileName.value.includes('@')) {
-                  elements.profileName.value = detectedName;
-                  await chrome.storage.local.set({ profile_name: detectedName });
-                }
-              }
-            }
-          }
-        } catch (e) {}
-
+      const sess = await C.collectClaudeSessionData();
+      activeSessionKey = sess.sessionKey;
+      activeCfCookies = sess.cfCookies || {};
+      activeOrgUuid = sess.orgUuid || '';
+      if (activeSessionKey) {
+        claudeStatusEl.className = 'status-badge badge-ok';
+        claudeStatusEl.textContent = 'Logged In';
+        if (btnOpenClaude) btnOpenClaude.classList.add('hidden');
         return true;
       }
-    } catch (err) {}
+      claudeStatusEl.className = 'status-badge badge-err';
+      claudeStatusEl.textContent = 'Not Signed In';
+      if (btnOpenClaude) btnOpenClaude.classList.remove('hidden');
+      return false;
+    } catch (_) {
+      claudeStatusEl.className = 'status-badge badge-err';
+      claudeStatusEl.textContent = 'Cookie Error';
+      return false;
+    }
+  }
 
-    elements.claudeStatus.textContent = 'Not Logged In to claude.ai';
-    elements.claudeStatus.className = 'badge badge-warn';
-    return false;
+  function updateProviderUI() {
+    const prov = (providerEl.value || 'claude').toLowerCase();
+    const isClaudeAuto = prov === 'claude';
+    apiKeyGroupEl.classList.toggle('hidden', isClaudeAuto);
+    syncHintEl.textContent = PROVIDER_KEY_HINTS[prov] || PROVIDER_KEY_HINTS.claude;
+    profileNameEl.placeholder = isClaudeAuto ? 'e.g. Chrome Work Profile' : `e.g. My ${prov} key`;
+    updateSyncButtonState();
+  }
+
+  function updateSyncButtonState() {
+    const prov = (providerEl.value || 'claude').toLowerCase();
+    const hasUrl = Boolean(C.normalizeWorkspaceUrl(appUrlEl.value));
+    if (prov === 'claude') {
+      btnSync.disabled = !(hasUrl && (activeSessionKey || (apiKeyInputEl.value || '').trim()));
+    } else {
+      btnSync.disabled = !(hasUrl && (apiKeyInputEl.value || '').trim());
+    }
+  }
+
+  async function persistInputs() {
+    const cleanUrl = C.normalizeWorkspaceUrl(appUrlEl.value);
+    const tok = (tokenEl.value || '').trim();
+    const lbl = (profileNameEl.value || '').trim();
+    const payload = {};
+    if (cleanUrl) payload.poly_app_url = cleanUrl;
+    payload.poly_pairing_token = tok;
+    if (lbl) payload.poly_profile_label = lbl;
+    await chrome.storage.local.set(payload);
   }
 
   async function init() {
-    // Load stored profile label & pairing token
-    const stored = await chrome.storage.local.get(['profile_name', 'ext_pairing_token']);
-    if (stored && stored.profile_name) {
-      elements.profileName.value = stored.profile_name;
+    const stored = await chrome.storage.local.get(['poly_pairing_token', 'poly_profile_label']);
+    if (stored.poly_pairing_token) tokenEl.value = stored.poly_pairing_token;
+    if (stored.poly_profile_label) profileNameEl.value = stored.poly_profile_label;
+
+    const resolvedUrl = await C.resolveWorkspaceUrl();
+    appUrlEl.value = resolvedUrl;
+
+    await Promise.all([refreshWorkspaceStatus(), checkClaudeLogin()]);
+    updateProviderUI();
+  }
+
+  let urlDebounce = null;
+  appUrlEl.addEventListener('input', () => {
+    clearMessage();
+    updateSyncButtonState();
+    clearTimeout(urlDebounce);
+    urlDebounce = setTimeout(async () => {
+      const normalized = C.normalizeWorkspaceUrl(appUrlEl.value);
+      if (normalized) await chrome.storage.local.set({ poly_app_url: normalized });
+      await refreshWorkspaceStatus();
+    }, 450);
+  });
+
+  appUrlEl.addEventListener('blur', async () => {
+    const normalized = C.normalizeWorkspaceUrl(appUrlEl.value);
+    if (normalized) {
+      appUrlEl.value = normalized;
+      await chrome.storage.local.set({ poly_app_url: normalized });
+      await refreshWorkspaceStatus();
+    }
+  });
+
+  document.querySelectorAll('.preset-btn[data-url]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      clearMessage();
+      appUrlEl.value = btn.dataset.url;
+      await chrome.storage.local.set({ poly_app_url: btn.dataset.url });
+      await refreshWorkspaceStatus();
+      updateSyncButtonState();
+    });
+  });
+
+  tokenEl.addEventListener('input', persistInputs);
+  profileNameEl.addEventListener('input', persistInputs);
+  providerEl.addEventListener('change', () => {
+    clearMessage();
+    updateProviderUI();
+  });
+  apiKeyInputEl.addEventListener('input', updateSyncButtonState);
+
+  if (btnOpenClaude) {
+    btnOpenClaude.addEventListener('click', () => {
+      chrome.tabs.create({ url: 'https://claude.ai' });
+    });
+  }
+
+  if (btnOpenSettings) {
+    btnOpenSettings.addEventListener('click', async () => {
+      const cleanUrl = C.normalizeWorkspaceUrl(appUrlEl.value) || C.DEFAULT_LIVE_URL;
+      chrome.tabs.create({ url: `${cleanUrl}/settings` });
+    });
+  }
+
+  btnSync.addEventListener('click', async () => {
+    const cleanUrl = C.normalizeWorkspaceUrl(appUrlEl.value);
+    const token = (tokenEl.value || '').trim();
+    const prov = (providerEl.value || 'claude').toLowerCase();
+    const label = (profileNameEl.value || '').trim() || (prov === 'claude' ? 'Chrome Profile' : `${prov.toUpperCase()} Key`);
+    const manualKey = (apiKeyInputEl.value || '').trim();
+    const keyToSend = prov === 'claude' ? (activeSessionKey || manualKey) : manualKey;
+
+    if (!cleanUrl) {
+      showMessage('Enter a Poly Workspace URL first.', false);
+      return;
+    }
+    if (!token) {
+      showMessage('Paste your Extension Pairing Token from Poly Settings -> Providers (or Security).', false);
+      return;
+    }
+    if (!keyToSend) {
+      showMessage(prov === 'claude' ? 'Sign into claude.ai first, then click Sync.' : 'Paste an API key first.', false);
+      return;
+    }
+
+    await persistInputs();
+    btnSync.disabled = true;
+    btnSync.textContent = 'Syncing...';
+    clearMessage();
+
+    const payload = {
+      provider: prov,
+      name: label,
+      source: 'manual',
+    };
+    if (prov === 'claude') {
+      payload.session_key = keyToSend;
+      payload.cf_cookies = activeCfCookies;
+      payload.org_uuid = activeOrgUuid;
     } else {
-      elements.profileName.value = 'Chrome Profile ' + Math.floor(Math.random() * 4 + 1);
-    }
-    if (elements.pairingToken && stored && stored.ext_pairing_token) {
-      elements.pairingToken.value = stored.ext_pairing_token;
+      payload.api_key = keyToSend;
     }
 
-    await Promise.all([checkLocalApp(), checkClaudeLogin()]);
-
-    elements.btnSync.addEventListener('click', handleSync);
-  }
-
-  async function handleSync() {
-    const name = elements.profileName.value.trim() || 'Chrome Profile';
-    const pairingToken = elements.pairingToken ? elements.pairingToken.value.trim() : '';
-    if (!pairingToken) {
-      showResult('Paste your Extension Pairing Token from Poly Settings first.', false);
-      return;
+    const res = await C.postExtensionRegister(cleanUrl, token, payload);
+    if (res.ok) {
+      showMessage(`Connected: ${res.data.message || label}`, true);
+      if (prov !== 'claude') apiKeyInputEl.value = '';
+    } else {
+      showMessage(res.error || 'Sync failed.', false);
     }
-    await chrome.storage.local.set({ profile_name: name, ext_pairing_token: pairingToken });
+    btnSync.textContent = 'Connect & Sync to Poly';
+    updateSyncButtonState();
+  });
 
-    elements.btnSync.disabled = true;
-    elements.btnSync.innerHTML = '<span>⏳ Connecting...</span>';
-    hideResult();
-
-    // Verify session
-    const hasCookie = await checkClaudeLogin();
-    if (!hasCookie || !detectedSessionKey) {
-      showResult('Please open https://claude.ai and log in first.', false);
-      elements.btnSync.disabled = false;
-      elements.btnSync.innerHTML = '<span>🔗 Sync Profile to Chat App</span>';
-      return;
-    }
-
-    try {
-      const cfCookies = await collectCloudflareCookies();
-      const res = await fetch('http://localhost:5000/api/extension/register', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Poly-Ext-Token': pairingToken,
-        },
-        body: JSON.stringify({
-          name: name,
-          session_key: detectedSessionKey,
-          cf_cookies: cfCookies,
-          org_uuid: detectedOrgUuid || '',
-          monthly_budget: 5.0,
-          source: 'manual',
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        const linkedName = data.name || name;
-        elements.profileName.value = linkedName;
-        await chrome.storage.local.set({ profile_name: linkedName });
-        showResult(`✓ "${linkedName}" successfully linked to Poly!`, true);
-      } else {
-        showResult('Failed to register: ' + (data.error || 'Unknown error'), false);
-      }
-    } catch (err) {
-      showResult('Cannot reach Poly App. Run "python app.py" first.', false);
-    } finally {
-      elements.btnSync.disabled = false;
-      elements.btnSync.innerHTML = '<span>🔗 Sync Profile to Chat App</span>';
-    }
-  }
-
-  function showResult(text, isSuccess) {
-    elements.resultMsg.style.display = 'block';
-    elements.resultMsg.textContent = text;
-    elements.resultMsg.className = isSuccess
-      ? 'result-msg result-success'
-      : 'result-msg result-error';
-  }
-
-  function hideResult() {
-    elements.resultMsg.style.display = 'none';
-  }
-
-  document.addEventListener('DOMContentLoaded', init);
+  init();
 })();

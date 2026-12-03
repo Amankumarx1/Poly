@@ -1,13 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Poly - Profile Sync Bridge",
-  "version": "1.0.0",
-  "description": "Auto-connects your Chrome profile Claude sessions to your Poly AI Workspace.",
-  "icons": {
-    "16": "icons/icon16.png",
-    "48": "icons/icon48.png",
-    "128": "icons/icon128.png"
-  },
+  "version": "1.1.0",
+  "description": "Auto-connects your Chrome profile Claude sessions and AI provider keys to your Poly AI Workspace.",
   "permissions": [
     "cookies",
     "storage",
@@ -16,19 +11,27 @@
   ],
   "host_permissions": [
     "https://claude.ai/*",
+    "https://www.amankumarx1.xyz/*",
+    "https://amankumarx1.xyz/*",
+    "https://poly-ai-beta.vercel.app/*",
+    "https://*.vercel.app/*",
     "http://localhost:*/*",
     "http://127.0.0.1:*/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Sync Claude Profile",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }
   },
-  "background": {
-    "service_worker": "background.js"
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   }
 }
