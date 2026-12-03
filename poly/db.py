@@ -2109,8 +2109,9 @@ def clear_compare_group(conversation_id: str, message_id: str) -> bool:
 def get_messages(conversation_id: str) -> List[Dict[str, Any]]:
     conn = get_db_connection()
     try:
+        order_clause = "ORDER BY created_at ASC, id ASC" if is_postgres() else "ORDER BY created_at ASC, rowid ASC"
         rows = conn.execute(
-            "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC",
+            f"SELECT * FROM messages WHERE conversation_id = ? {order_clause}",
             (conversation_id,),
         ).fetchall()
         result = []
@@ -2127,13 +2128,21 @@ def get_messages(conversation_id: str) -> List[Dict[str, Any]]:
 
 
 def delete_message_and_following(conversation_id: str, message_id: str) -> bool:
+    ordered_msgs = get_messages(conversation_id)
+    target_idx = next((i for i, m in enumerate(ordered_msgs) if m.get("id") == message_id), None)
+    if target_idx is None:
+        return False
+    ids_to_delete = [m["id"] for m in ordered_msgs[target_idx:] if m.get("id")]
+    if not ids_to_delete:
+        return False
     conn = get_db_connection()
     try:
-        target = conn.execute("SELECT created_at FROM messages WHERE id = ? AND conversation_id = ?", (message_id, conversation_id)).fetchone()
-        if not target:
-            return False
+        placeholders = ", ".join(["?"] * len(ids_to_delete))
         with conn:
-            conn.execute("DELETE FROM messages WHERE conversation_id = ? AND created_at >= ?", (conversation_id, target["created_at"]))
+            conn.execute(
+                f"DELETE FROM messages WHERE conversation_id = ? AND id IN ({placeholders})",
+                tuple([conversation_id] + ids_to_delete),
+            )
         return True
     finally:
         conn.close()

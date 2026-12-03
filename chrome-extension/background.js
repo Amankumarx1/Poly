@@ -131,6 +131,10 @@ async function runChromeClaudeCompletion(port, payload, controller) {
     }
 
     const effortMap = { low: 'low', medium: 'medium', high: 'high', extra: 'high', max: 'max' };
+    let localTz = 'UTC';
+    try {
+      localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch (_) {}
     const compRes = await fetch(
       `https://claude.ai/api/organizations/${orgUuid}/chat_conversations/${webConvUuid}/completion`,
       {
@@ -148,7 +152,7 @@ async function runChromeClaudeCompletion(port, payload, controller) {
           prompt: String((payload && payload.prompt) || ''),
           model: String((payload && payload.model) || 'claude-sonnet-5-5'),
           effort: effortMap[String((payload && payload.effort) || 'medium').toLowerCase()] || 'medium',
-          timezone: 'Asia/Kolkata',
+          timezone: localTz,
           attachments: [],
           files: [],
         }),
@@ -178,8 +182,12 @@ async function runChromeClaudeCompletion(port, payload, controller) {
           });
           return 'stop';
         }
-        if (evt.completion) {
-          port.postMessage({ type: 'chunk', content: evt.completion });
+        let chunkText = evt.completion;
+        if (!chunkText && evt.type === 'content_block_delta' && evt.delta && evt.delta.type === 'text_delta') {
+          chunkText = evt.delta.text;
+        }
+        if (chunkText) {
+          port.postMessage({ type: 'chunk', content: chunkText });
         }
       } catch (_) {}
       return null;

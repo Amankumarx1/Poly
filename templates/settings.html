@@ -1201,7 +1201,7 @@
     const default_model = document.getElementById('acc-model-input').value.trim();
     const base_url = document.getElementById('acc-base-url-input').value.trim();
     const accBudgetEl = document.getElementById('acc-budget-input');
-    const budget = accBudgetEl ? (parseFloat(accBudgetEl.value) || 0) : 0;
+    const budget = accBudgetEl ? (parseFloat(accBudgetEl.value) || 0) : 5.0;
 
     if (!name || !key) {
       window.PolyUI.toast('Please provide both an account name and an API key.', 'warning');
@@ -1237,14 +1237,14 @@
     const default_model = document.getElementById('edit-acc-model-input').value.trim();
     const base_url = document.getElementById('edit-acc-base-url-input').value.trim();
     const editBudgetEl = document.getElementById('edit-acc-budget-input');
-    const budget = editBudgetEl ? (parseFloat(editBudgetEl.value) || 0) : 0;
 
     if (!name) {
       window.PolyUI.toast('Profile / Account Label cannot be empty.', 'warning');
       return;
     }
 
-    const payload = { provider, name, default_model, base_url, monthly_budget: budget };
+    const payload = { provider, name, default_model, base_url };
+    if (editBudgetEl) payload.monthly_budget = parseFloat(editBudgetEl.value) || 0;
     if (key) payload.api_key = key;
 
     const submitBtn = document.getElementById('btn-submit-edit-acc');
@@ -1855,7 +1855,7 @@
     document.querySelectorAll('.btn-test-account').forEach(b => b.addEventListener('click', () => testExistingAccount(b.dataset.id, b)));
     document.querySelectorAll('.btn-edit-account').forEach(b => b.addEventListener('click', () => openEditAccountModal(b.dataset.id, b.dataset.name, parseFloat(b.dataset.budget || '5'), b.dataset.provider, b.dataset.model, b.dataset.baseurl)));
     document.querySelectorAll('.btn-delete-account').forEach(b => b.addEventListener('click', () => deleteAccount(b.dataset.id, b.dataset.name)));
-    document.querySelectorAll('.btn-launch-chrome-settings').forEach(b => b.addEventListener('click', () => launchChromeProfileSettings(b.dataset.dir, b)));
+    document.querySelectorAll('.btn-launch-chrome-settings').forEach(b => b.addEventListener('click', () => launchChromeProfileSettings(b.dataset.dir, b, b.dataset.browser || '')));
     document.querySelectorAll('.chk-toggle-gw-client').forEach(chk => chk.addEventListener('change', () => toggleGatewayClientKey(chk.dataset.id, chk.checked)));
     document.querySelectorAll('.btn-delete-gw-client').forEach(b => b.addEventListener('click', () => deleteGatewayClientKey(b.dataset.id)));
     document.querySelectorAll('.btn-move-chain').forEach(b => b.addEventListener('click', () => moveChainItem(b, parseInt(b.dataset.dir, 10))));

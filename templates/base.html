@@ -226,6 +226,9 @@
         el.classList.add('poly-hidden');
         el.style.display = 'none';
         syncAppInert();
+        if (el.id === 'poly-settings-modal') {
+          document.dispatchEvent(new CustomEvent('poly-settings-modal-closed'));
+        }
         const prev = modalReturnFocus.get(el);
         if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
           prev.focus();

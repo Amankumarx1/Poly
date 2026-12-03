@@ -105,7 +105,7 @@ def login_required(f: Callable) -> Callable:
         if not user:
             if request.is_json or request.path.startswith("/api/"):
                 return jsonify({"error": "Authentication required. Please sign in."}), 401
-            session["next_url"] = request.full_path.rstrip("?")
+            session["next_url"] = (request.script_root or "").rstrip("/") + request.full_path.rstrip("?")
             return redirect(url_for("auth.login"))
 
         # Verify email is still on the allowlist
@@ -114,6 +114,8 @@ def login_required(f: Callable) -> Callable:
         if allowed and user_email not in allowed:
             session.clear()
             security.log_security_audit("auth_denied_allowlist", actor=user_email, detail="Removed from ALLOWED_EMAILS")
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "Access revoked. Please sign in again."}), 401
             flash("Your email address is no longer authorized for this personal instance.", "danger")
             return redirect(url_for("auth.login"))
 
@@ -148,11 +150,15 @@ def login_required(f: Callable) -> Callable:
         if created_at and (now_ts - int(created_at)) > 86400:
             session.clear()
             security.log_security_audit("session_max_lifetime", actor=user_email, detail="Expired after 24h absolute limit")
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "Session expired. Please sign in again."}), 401
             flash("Your session reached its 24-hour maximum lifetime. Please sign in again.", "info")
             return redirect(url_for("auth.login"))
         if last_seen and (now_ts - int(last_seen)) > 7200:
             session.clear()
             security.log_security_audit("session_idle_timeout", actor=user_email, detail="Expired after 120m inactivity")
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "Session timed out. Please sign in again."}), 401
             flash("Your session timed out due to inactivity. Please sign in again.", "info")
             return redirect(url_for("auth.login"))
         session["_last_seen"] = now_ts

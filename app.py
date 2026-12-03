@@ -391,7 +391,7 @@ def chat_view():
         for a in (
             db.list_accounts()
             if is_admin_user(user)
-            else db.list_accounts(owner_email=user_email, include_shared=False)
+            else db.list_accounts(owner_email=user_email, include_shared=Config.ALLOW_SHARED_POOL_FOR_USERS)
         )
     ]
     active_project_id = (active_conv.get("project_id") if active_conv else req_project_id) or ""
@@ -1469,6 +1469,7 @@ def api_chat_compare_init():
             history=prior_history,
             effort=effort,
             optimize_enabled=True,
+            user_email=user["email"],
         )
         if pre_opt is not None:
             shared_optimized = pre_opt
@@ -1479,6 +1480,7 @@ def api_chat_compare_init():
                 target_provider="claude",
                 effort=effort,
                 optimize_enabled=True,
+                user_email=user["email"],
             )
 
     user_msg_id = db.add_message(

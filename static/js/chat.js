@@ -401,7 +401,18 @@
     }
 
     initChromeLauncherMenu();
+    window.addEventListener('message', (ev) => {
+      if (ev.source === window && ev.origin === window.location.origin && ev.data && ev.data.source === 'poly-extension' && ev.data.type === 'POLY_BRIDGE_READY') {
+        document.documentElement.dataset.polyExtBridge = '1';
+      }
+    });
+    if (document.documentElement.dataset.polyExtBridge !== '1') {
+      window.postMessage({ source: 'poly-web', type: 'POLY_PING_BRIDGE' }, window.location.origin);
+    }
     document.addEventListener('poly-account-synced', () => {
+      refreshAccountDropdown();
+    });
+    document.addEventListener('poly-settings-modal-closed', () => {
       refreshAccountDropdown();
     });
     window.addEventListener('focus', () => {
@@ -452,8 +463,10 @@
       const currentVal = elements.accountSelect.value;
 
       elements.accountSelect.innerHTML = '<option value="auto">✦ Auto-Pool (Smart)</option>';
+      let activeCount = 0;
       accounts.forEach((acc) => {
         if (acc.is_active) {
+          activeCount += 1;
           const opt = document.createElement('option');
           opt.value = acc.id;
           const provTag = (acc.provider || 'claude').toUpperCase();
@@ -464,6 +477,16 @@
           elements.accountSelect.appendChild(opt);
         }
       });
+
+      const chatMetaEl = document.querySelector('.poly-chat-meta-line');
+      if (chatMetaEl) {
+        chatMetaEl.textContent = chatMetaEl.textContent.replace(/^\d+\s+active\b/, `${activeCount} active`);
+      }
+      const emptyStatusEl = document.querySelector('.empty-status-line');
+      if (emptyStatusEl) {
+        const noun = activeCount === 1 ? 'account' : 'accounts';
+        emptyStatusEl.textContent = emptyStatusEl.textContent.replace(/^\d+\s+active\s+accounts?\b/, `${activeCount} active ${noun}`);
+      }
 
       if (currentVal && Array.from(elements.accountSelect.options).some((o) => o.value === currentVal)) {
         elements.accountSelect.value = currentVal;
@@ -1180,8 +1203,31 @@
       };
 
       const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', onMsg);
+        if (state.abortController && state.abortController.signal) {
+          state.abortController.signal.removeEventListener('abort', onAbort);
+        }
         window.postMessage({ source: 'poly-web', type: 'POLY_CLAUDE_ABORT', requestId: reqId }, window.location.origin);
-        finish(true, 'Generation stopped by user.');
+        hideNoticeBanner();
+        const tsEl = bubble.querySelector('.message-timestamp');
+        if (tsEl && tsEl.textContent === 'Streaming...') tsEl.textContent = 'Stopped';
+        if (!fullText.trim()) {
+          const textEl = bubble.querySelector('.message-text');
+          if (textEl) textEl.textContent = 'Generation stopped.';
+          const accBadge = bubble.querySelector('.badge-account');
+          if (accBadge && accBadge.textContent === 'Routing...') accBadge.textContent = 'Stopped';
+        } else {
+          enhanceCodeBlocks(bubble);
+          const actionsEl = bubble.querySelector('.message-actions');
+          if (actionsEl) {
+            actionsEl.classList.remove('poly-hidden');
+            actionsEl.style.display = 'flex';
+          }
+        }
+        if (!options.keepStreamingFlag) setStreamingState(false);
+        resolve(true);
       };
 
       const onMsg = (ev) => {

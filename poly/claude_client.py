@@ -104,6 +104,19 @@ EFFORT_API_MAP = {
 }
 
 
+class _WebAuthError(Exception):
+    """Raised when claude.ai web session returns HTTP 401/403 (expired cookie or Cloudflare challenge)."""
+
+    def __init__(self, message: str, status_code: int = 403, is_cloudflare: bool = False):
+        super().__init__(message)
+        self.status_code = status_code
+        self.is_cloudflare = is_cloudflare
+
+
+class _WebRateLimitError(Exception):
+    """Raised when claude.ai web conversation creation returns HTTP 429."""
+
+
 def resolve_model_id(model_id: str) -> str:
     cleaned = (model_id or "").strip().lower()
     return MODEL_ALIASES.get(cleaned, model_id)
@@ -388,12 +401,19 @@ class ClaudeClientManager:
                 return new_uuid, True, ""
             elif r.status_code == 429:
                 detail = self._extract_upstream_error_message(self._read_stream_error_text(r), 429)
-                raise RateLimitError(f"Rate limit creating conversation on claude.ai: {detail}", response=None, body=None)
+                raise _WebRateLimitError(f"Rate limit creating conversation on claude.ai: {detail}")
             elif r.status_code in (401, 403):
-                raise APIStatusError("Authentication failed for web session", response=None, body=None)
+                raw_err = self._read_stream_error_text(r)
+                detail = self._extract_upstream_error_message(raw_err, r.status_code)
+                is_cf = self._is_cloudflare_challenge(raw_err)
+                raise _WebAuthError(
+                    detail or f"Authentication failed for web session (HTTP {r.status_code})",
+                    status_code=r.status_code,
+                    is_cloudflare=is_cf,
+                )
             else:
                 logger.warning(f"Unexpected status {r.status_code} creating conv on claude.ai: {self._read_stream_error_text(r)[:200]}")
-        except (RateLimitError, APIStatusError):
+        except (_WebRateLimitError, _WebAuthError, RateLimitError, APIStatusError):
             raise
         except Exception as e:
             logger.warning(f"Error calling create conv on claude.ai: {e}")
@@ -588,7 +608,8 @@ class ClaudeClientManager:
             sys_parts.append(EFFORT_INSTRUCTIONS[effort_key])
 
         if sys_parts:
-            parts.append(f"[System Instructions:\n{'\n'.join(sys_parts)}]")
+            joined_sys = "\n".join(sys_parts)
+            parts.append(f"[System Instructions:\n{joined_sys}]")
 
         if history:
             if is_new:
@@ -1110,7 +1131,14 @@ class ClaudeClientManager:
                                 saw_cloudflare_block = True
                             last_web_relay_info = {
                                 "model": display_model,
-                                "prompt": final_prompt,
+                                "prompt": self.format_prompt_for_web(
+                                    new_user_message=new_user_message,
+                                    history=full_history,
+                                    system_prompt=system_prompt,
+                                    attachments=attachments,
+                                    is_new=True,
+                                    effort=effort,
+                                ),
                                 "org_uuid": org_uuid,
                                 "effort": effort,
                                 "account_id": acc_id,
@@ -1153,6 +1181,10 @@ class ClaudeClientManager:
                                                     stream_rate_limited = True
                                                     break
                                             chunk = data.get("completion")
+                                            if not chunk and data.get("type") == "content_block_delta":
+                                                delta = data.get("delta") or {}
+                                                if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                                                    chunk = delta.get("text")
                                             if chunk:
                                                 accumulated_text.append(chunk)
                                                 yield f"data: {json.dumps({'type': 'chunk', 'content': chunk})}\n\n"
@@ -1246,10 +1278,33 @@ class ClaudeClientManager:
 
                     except Exception as ex:
                         last_error_reason = f"{acc_name}: {ex}"
-                        if isinstance(ex, RateLimitError):
+                        if isinstance(ex, (_WebRateLimitError, RateLimitError)):
                             logger.warning(f"Transient web rate limit on {acc_name}: {ex}")
-                        elif isinstance(ex, APIStatusError):
+                        elif isinstance(ex, (_WebAuthError, APIStatusError)):
                             saw_auth_error = True
+                            err_str = str(ex)
+                            if (
+                                (isinstance(ex, _WebAuthError) and ex.is_cloudflare)
+                                or self._is_cloudflare_challenge(err_str)
+                                or "cloudflare" in err_str.lower()
+                                or Config.PUBLIC_MODE
+                            ):
+                                saw_cloudflare_block = True
+                            last_web_relay_info = {
+                                "model": display_model,
+                                "prompt": self.format_prompt_for_web(
+                                    new_user_message=new_user_message,
+                                    history=full_history,
+                                    system_prompt=system_prompt,
+                                    attachments=attachments,
+                                    is_new=True,
+                                    effort=effort,
+                                ),
+                                "org_uuid": org_uuid or current_acc.get("org_uuid") or "",
+                                "effort": effort,
+                                "account_id": acc_id,
+                                "account_name": acc_name,
+                            }
                             logger.warning(f"Auth failure on {acc_name}: {ex}")
                         else:
                             logger.error(f"Error executing web session on {acc_name}: {ex}")
