@@ -56,7 +56,9 @@
   <div class="card-header">
     <h2>Connected accounts &amp; 5h model token stats</h2>
     <div class="poly-row-gap-8">
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-sync-5h-accounts" title="Sync exact 5-hour window timing and active chats from Claude accounts">↻ Sync Live 5h</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-sync-5h-accounts"
+        data-sync-url="{{ '/api/accounts/sync-5h' if is_admin else '/api/user/accounts/sync-5h' }}"
+        title="Sync exact 5-hour window timing and active chats from Claude accounts">↻ Sync Live 5h</button>
       <span class="badge badge-model">Refreshes every 5 hours</span>
     </div>
   </div>

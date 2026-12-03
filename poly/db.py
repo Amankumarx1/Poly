@@ -409,14 +409,22 @@ def _init_postgres_schema(conn) -> None:
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
-        password_hash TEXT NOT NULL,
+        password_hash TEXT DEFAULT '',
         role TEXT DEFAULT 'user',
+        auth_provider TEXT DEFAULT 'local',
+        picture TEXT DEFAULT '',
+        email_verified INTEGER DEFAULT 0,
         is_active INTEGER DEFAULT 1,
         created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
         last_login_at TIMESTAMPTZ DEFAULT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT DEFAULT 'local';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS picture TEXT DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
     ALTER TABLE claude_accounts ADD COLUMN IF NOT EXISTS owner_email TEXT DEFAULT '';
     ALTER TABLE claude_accounts ADD COLUMN IF NOT EXISTS live_window_json TEXT DEFAULT '';
     ALTER TABLE claude_accounts ADD COLUMN IF NOT EXISTS live_window_synced_at TIMESTAMPTZ DEFAULT NULL;
@@ -579,10 +587,14 @@ def _init_sqlite_schema(conn) -> None:
             id TEXT PRIMARY KEY,
             email TEXT NOT NULL UNIQUE,
             name TEXT NOT NULL,
-            password_hash TEXT NOT NULL,
+            password_hash TEXT DEFAULT '',
             role TEXT DEFAULT 'user',
+            auth_provider TEXT DEFAULT 'local',
+            picture TEXT DEFAULT '',
+            email_verified INTEGER DEFAULT 0,
             is_active INTEGER DEFAULT 1,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             last_login_at TIMESTAMP DEFAULT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -685,6 +697,17 @@ def _init_sqlite_schema(conn) -> None:
             wc_cols = [c["name"] for c in cursor.fetchall()]
             if "last_synced_msg_id" not in wc_cols:
                 conn.execute("ALTER TABLE account_web_conversations ADD COLUMN last_synced_msg_id TEXT DEFAULT ''")
+
+            cursor.execute("PRAGMA table_info(users)")
+            u_cols = [c["name"] for c in cursor.fetchall()]
+            if "auth_provider" not in u_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'local'")
+            if "picture" not in u_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN picture TEXT DEFAULT ''")
+            if "email_verified" not in u_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0")
+            if "updated_at" not in u_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
 
             # Auto-encrypt plaintext or upgrade enc::v1::/enc::v2:: rows to enc::v3:: (AES-256-GCM AEAD with bound AAD)
             raw_rows = conn.execute("SELECT id, api_key, cf_cookies FROM claude_accounts").fetchall()
@@ -1629,32 +1652,33 @@ def create_local_user(email: str, password: str, name: str = "", role: str = "us
     clean_name = (name or "").strip()[:80] or clean_email.split("@", 1)[0]
     pw_hash = _hash_password(password)
     uid = str(uuid.uuid4())
+    final_role = "admin" if Config.is_admin_email(clean_email) else (role if role in ("user", "admin") else "user")
     conn = get_db_connection()
     try:
         with conn:
             conn.execute(
-                """INSERT INTO users (id, email, name, password_hash, role, is_active)
-                   VALUES (?, ?, ?, ?, ?, 1)""",
-                (uid, clean_email, clean_name, pw_hash, role if role in ("user", "admin") else "user"),
+                """INSERT INTO users (id, email, name, password_hash, role, auth_provider, email_verified, is_active, created_at, updated_at, last_login_at)
+                   VALUES (?, ?, ?, ?, ?, 'local', 0, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)""",
+                (uid, clean_email, clean_name, pw_hash, final_role),
             )
     except (sqlite3.IntegrityError, PG_INTEGRITY_ERROR) as exc:
         raise ValueError("Unable to create account with that email address.") from exc
     finally:
         conn.close()
-    return {"id": uid, "email": clean_email, "name": clean_name, "role": role}
+    return {"id": uid, "email": clean_email, "name": clean_name, "role": final_role}
 
 
 def verify_local_user(email: str, password: str) -> Optional[Dict[str, Any]]:
-    """Verify email + password with constant-time dummy scrypt work on missing accounts."""
+    """Verify email + password with constant-time dummy scrypt work on missing/OAuth-only accounts."""
     clean_email = (email or "").strip().lower()
     raw_pw = str(password or "")
     conn = get_db_connection()
     try:
         row = conn.execute(
-            "SELECT id, email, name, password_hash, role, is_active FROM users WHERE email = ?",
+            "SELECT id, email, name, password_hash, role, auth_provider, is_active FROM users WHERE email = ?",
             (clean_email,),
         ).fetchone()
-        if not row:
+        if not row or not row["password_hash"]:
             try:
                 _derive_scrypt(raw_pw.encode("utf-8"), _DUMMY_SCRYPT_SALT, n=16384)
             except Exception:
@@ -1663,10 +1687,181 @@ def verify_local_user(email: str, password: str) -> Optional[Dict[str, Any]]:
         if not row["is_active"] or not _verify_password_hash(raw_pw, row["password_hash"]):
             return None
         with conn:
-            conn.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],))
+            conn.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],))
         return {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"]}
     finally:
         conn.close()
+
+
+def upsert_user_account(
+    email: str,
+    name: str = "",
+    picture: str = "",
+    auth_provider: str = "google",
+    email_verified: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """
+    Create or update a user record on OAuth / workspace login.
+    Returns None if the existing user account has been deactivated by an admin.
+    """
+    clean_email = (email or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return None
+    clean_name = (name or "").strip()[:80] or clean_email.split("@", 1)[0]
+    clean_pic = (picture or "").strip()[:512]
+    clean_prov = (auth_provider or "google").strip().lower()[:32]
+    is_admin = Config.is_admin_email(clean_email)
+
+    conn = get_db_connection()
+    try:
+        existing = conn.execute(
+            "SELECT id, email, name, role, auth_provider, is_active FROM users WHERE email = ?",
+            (clean_email,),
+        ).fetchone()
+        if existing:
+            if not existing["is_active"]:
+                return None
+            next_role = "admin" if is_admin else (existing["role"] or "user")
+            with conn:
+                conn.execute(
+                    """UPDATE users
+                       SET name = ?, picture = COALESCE(NULLIF(?, ''), picture),
+                           email_verified = CASE WHEN ? = 1 THEN 1 ELSE email_verified END,
+                           role = ?, auth_provider = CASE WHEN COALESCE(auth_provider, '') IN ('', 'dev') THEN ? ELSE auth_provider END,
+                           last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                       WHERE id = ?""",
+                    (clean_name, clean_pic, 1 if email_verified else 0, next_role, clean_prov, existing["id"]),
+                )
+            return {"id": existing["id"], "email": clean_email, "name": clean_name, "role": next_role, "auth_provider": existing["auth_provider"] or clean_prov}
+
+        uid = str(uuid.uuid4())
+        role = "admin" if is_admin else "user"
+        with conn:
+            conn.execute(
+                """INSERT INTO users (id, email, name, password_hash, role, auth_provider, picture, email_verified, is_active, created_at, updated_at, last_login_at)
+                   VALUES (?, ?, ?, '', ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)""",
+                (uid, clean_email, clean_name, role, clean_prov, clean_pic, 1 if email_verified else 0),
+            )
+        return {"id": uid, "email": clean_email, "name": clean_name, "role": role, "auth_provider": clean_prov}
+    finally:
+        conn.close()
+
+
+def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    """Fetch public user profile/status from users table (never returns password_hash)."""
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return None
+    conn = get_db_connection()
+    try:
+        row = conn.execute(
+            """SELECT id, email, name, role, auth_provider, picture, email_verified, is_active,
+                      (CASE WHEN COALESCE(password_hash, '') <> '' THEN 1 ELSE 0 END) AS has_password,
+                      created_at, updated_at, last_login_at
+               FROM users WHERE email = ?""",
+            (clean_email,),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_users(limit: int = 200) -> List[Dict[str, Any]]:
+    """Return registered users and per-user resource counts for Admin User Directory."""
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """SELECT u.id, u.email, u.name, u.role, u.auth_provider, u.email_verified, u.is_active,
+                      u.created_at, u.last_login_at,
+                      (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.user_email) = LOWER(u.email)) AS conversation_count,
+                      (SELECT COUNT(*) FROM claude_accounts a WHERE LOWER(a.owner_email) = LOWER(u.email)) AS account_count
+               FROM users u
+               ORDER BY COALESCE(u.last_login_at, u.created_at) DESC
+               LIMIT ?""",
+            (max(1, min(int(limit), 500)),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def count_users() -> int:
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()
+        return int(row["c"]) if row else 0
+    finally:
+        conn.close()
+
+
+def set_user_active(user_id: str, is_active: bool, acting_email: str = "") -> Tuple[bool, Optional[str]]:
+    """Enable or suspend a user in the database and immediately revoke active cookies if suspended."""
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT id, email, role, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return False, "User not found."
+        target_email = (row["email"] or "").strip().lower()
+        if not is_active and acting_email and target_email == acting_email.strip().lower():
+            return False, "Cannot deactivate your own signed-in administrator account."
+        with conn:
+            conn.execute(
+                "UPDATE users SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (1 if is_active else 0, user_id),
+            )
+    finally:
+        conn.close()
+    if not is_active:
+        bump_user_session_epoch(target_email)
+    return True, None
+
+
+def change_user_password(email: str, current_password: str, new_password: str) -> Tuple[bool, str]:
+    """Update or set a local password for a signed-in user and revoke older sessions."""
+    clean_email = (email or "").strip().lower()
+    ok_pw, pw_err = validate_password_strength(new_password)
+    if not ok_pw:
+        return False, pw_err
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT id, email, password_hash FROM users WHERE email = ?", (clean_email,)).fetchone()
+        if not row:
+            return False, "User record not found in database."
+        if row["password_hash"] and not _verify_password_hash(str(current_password or ""), row["password_hash"]):
+            return False, "Current password is incorrect."
+        new_hash = _hash_password(new_password)
+        with conn:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (new_hash, row["id"]),
+            )
+    finally:
+        conn.close()
+    bump_user_session_epoch(clean_email)
+    return True, "Password updated. Other sessions have been signed out."
+
+
+def admin_reset_user_password(user_id: str, new_password: str) -> Tuple[bool, str]:
+    """Admin-initiated password reset with session epoch invalidation."""
+    ok_pw, pw_err = validate_password_strength(new_password)
+    if not ok_pw:
+        return False, pw_err
+    new_hash = _hash_password(new_password)
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT id, email FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return False, "User not found."
+        target_email = (row["email"] or "").strip().lower()
+        with conn:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (new_hash, user_id),
+            )
+    finally:
+        conn.close()
+    bump_user_session_epoch(target_email)
+    return True, f"Password updated for {target_email}."
 
 
 # ==========================================
@@ -2259,15 +2454,16 @@ def get_dashboard_stats(user_email: Optional[str] = None) -> Dict[str, Any]:
         )
 
         budget_info = check_budget_status()
-        safe_accounts = (
-            []
+        account_list = (
+            list_accounts(owner_email=user_email, include_shared=False)
             if user_email
-            else [
-                {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
-                for a in list_accounts()
-            ]
+            else list_accounts()
         )
-        window_5h = summarize_window_5h(safe_accounts) if not user_email else {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "requests": 0, "refresh_text": "Active", "refresh_secs": 0, "reset_epoch": 0, "elapsed_pct": 0.0}
+        safe_accounts = [
+            {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
+            for a in account_list
+        ]
+        window_5h = summarize_window_5h(safe_accounts)
         recent_gateway = [] if user_email else get_recent_gateway_requests(limit=25)
 
         return {

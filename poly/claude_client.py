@@ -1591,13 +1591,23 @@ class ClaudeClientManager:
         db.save_account_live_window(acc_id, snapshot)
         return snapshot
 
-    def sync_all_claude_5h_windows(self, max_age_secs: int = 90) -> int:
+    def sync_all_claude_5h_windows(
+        self,
+        max_age_secs: int = 90,
+        owner_email: Optional[str] = None,
+        include_shared: bool = True,
+    ) -> int:
         """Concurrently refresh active Claude web accounts whose cached 5h snapshot is stale."""
         from concurrent.futures import ThreadPoolExecutor
 
         now_dt = datetime.now(timezone.utc)
         targets = []
-        for acc in db.list_accounts():
+        raw_accounts = (
+            db.list_accounts()
+            if owner_email is None
+            else db.list_accounts(owner_email=owner_email, include_shared=include_shared)
+        )
+        for acc in raw_accounts:
             if not acc.get("is_active"):
                 continue
             if (acc.get("provider") or "claude").lower() != "claude":

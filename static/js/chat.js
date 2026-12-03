@@ -219,9 +219,11 @@
       const savedDraft = localStorage.getItem(draftKey);
       if (savedDraft && !elements.chatTextarea.value) {
         elements.chatTextarea.value = savedDraft;
-        autoResizeTextarea();
       }
     } catch (_) {}
+    if (elements.chatTextarea.value) {
+      autoResizeTextarea();
+    }
 
     elements.chatTextarea.addEventListener('input', () => {
       autoResizeTextarea();
@@ -242,7 +244,8 @@
     elements.fileInput.addEventListener('change', handleFileSelected);
 
     elements.btnNewChat.addEventListener('click', () => {
-      if (!state.conversationId && state.messages.length === 0) {
+      const hasRenderedMsgs = Boolean(elements.messagesContainer && elements.messagesContainer.querySelector('.message-row'));
+      if (!state.conversationId && !hasRenderedMsgs) {
         elements.chatTextarea.focus();
         scrollToBottom();
         return;
@@ -611,6 +614,7 @@
   window.setPromptAndFocus = function (promptText) {
     elements.chatTextarea.value = promptText;
     autoResizeTextarea();
+    syncSendButtonState();
     elements.chatTextarea.focus();
   };
 
@@ -832,7 +836,8 @@
         const initData = await initRes.json();
         if (!state.conversationId && initData.conversation_id) {
           state.conversationId = initData.conversation_id;
-          history.pushState(null, '', `/chat?c=${state.conversationId}`);
+          const nextChatUrl = window.polyUrl ? window.polyUrl(`/chat?c=${state.conversationId}`) : `/chat?c=${state.conversationId}`;
+          history.pushState(null, '', nextChatUrl);
           refreshSidebarConversations();
         }
         if (initData.user_message_id && userRow) {
@@ -931,7 +936,8 @@
         }
         if (!state.conversationId && event.conversation_id) {
           state.conversationId = event.conversation_id;
-          history.pushState(null, '', `/chat?c=${event.conversation_id}`);
+          const nextChatUrl = window.polyUrl ? window.polyUrl(`/chat?c=${event.conversation_id}`) : `/chat?c=${event.conversation_id}`;
+          history.pushState(null, '', nextChatUrl);
           refreshSidebarConversations();
         }
         break;
@@ -1256,6 +1262,14 @@
           <div class="chrome-recovery-buttons">${buttonsHtml}</div>
         </div>
       `;
+    } else {
+      launcherHtml = `
+        <div class="chrome-recovery-box">
+          <div class="chrome-recovery-buttons">
+            <button type="button" class="btn btn-secondary btn-sm" data-poly-click="openSettingsModal" data-settings-section="providers-section">Configure API Keys in Settings</button>
+          </div>
+        </div>
+      `;
     }
 
     textEl.innerHTML = `
@@ -1573,9 +1587,11 @@
 
     elements.convList.innerHTML = convs
       .map(
-        (c) => `
+        (c) => {
+          const cUrl = window.polyUrl ? window.polyUrl(`/chat?c=${encodeURIComponent(c.id)}`) : `/chat?c=${encodeURIComponent(c.id)}`;
+          return `
         <div class="conv-item ${c.id === state.conversationId ? 'active' : ''}" data-id="${escapeHtml(c.id)}">
-          <a href="/chat?c=${encodeURIComponent(c.id)}" class="conv-link">
+          <a href="${escapeHtml(cUrl)}" class="conv-link">
             <span class="conv-dot" aria-hidden="true"></span>
             <span class="conv-title">${escapeHtml(c.title)}</span>
           </a>
@@ -1584,7 +1600,8 @@
             <button type="button" class="btn-conv-action btn-delete" title="Delete" aria-label="Delete conversation ${escapeHtml(c.title)}" data-id="${escapeHtml(c.id)}">✕</button>
           </div>
         </div>
-      `
+      `;
+        }
       )
       .join('');
   }

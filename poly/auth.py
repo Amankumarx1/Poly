@@ -117,6 +117,16 @@ def login_required(f: Callable) -> Callable:
             flash("Your email address is no longer authorized for this personal instance.", "danger")
             return redirect(url_for("auth.login"))
 
+        # Verify database active status if user record exists
+        db_user = db.get_user_by_email(user_email)
+        if db_user and not db_user.get("is_active"):
+            session.clear()
+            security.log_security_audit("session_deactivated", actor=user_email)
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "Your account has been deactivated."}), 403
+            flash("Your account has been deactivated by an administrator.", "danger")
+            return redirect(url_for("auth.login"))
+
         # Verify server-side session revocation epochs (global + per-user)
         user_ep_expected = db.get_user_session_epoch(user_email)
         sess_user_ep = session.get("_user_epoch")
@@ -252,9 +262,22 @@ def _finalize_oauth_login(userinfo: Dict[str, Any], provider_label: str):
         flash("Access Denied: your account is not authorized for this Poly workspace.", "danger")
         return redirect(url_for("auth.login"))
 
-    target = _start_authenticated_session(
+    db_user = db.upsert_user_account(
         email=email,
         name=name,
+        picture=picture,
+        auth_provider=provider_label,
+        email_verified=True,
+    )
+    if not db_user:
+        security.record_failed_login(ip)
+        security.log_security_audit("oauth_denied_inactive", actor=email, detail=provider_label)
+        flash("This account has been deactivated. Contact an administrator.", "danger")
+        return redirect(url_for("auth.login"))
+
+    target = _start_authenticated_session(
+        email=email,
+        name=db_user["name"],
         picture=picture,
         provider_label=provider_label,
         remember=True,
@@ -547,6 +570,13 @@ def dev_login():
 
     workspace_email = Config.ALLOWED_EMAILS[0] if Config.ALLOWED_EMAILS else os.getenv("POLY_WORKSPACE_EMAIL", "workspace@poly.local").strip()
     workspace_name = os.getenv("POLY_WORKSPACE_NAME", "Poly Workspace").strip() or "Poly Workspace"
+    db.upsert_user_account(
+        email=workspace_email,
+        name=workspace_name,
+        picture="",
+        auth_provider="dev",
+        email_verified=True,
+    )
 
     target = _start_authenticated_session(
         email=workspace_email,

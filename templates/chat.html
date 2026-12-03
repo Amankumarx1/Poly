@@ -412,15 +412,6 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    // Activate Compare Mode when triggered via header button; ?compare=1 is handled in chat.js init()
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('new') === '1') {
-      const btnNew = document.getElementById('btn-new-chat');
-      if (btnNew && window.APP_CONFIG.activeConvId) {
-        btnNew.click();
-      }
-    }
-
     const pendingPrompt = localStorage.getItem('poly_pending_prompt');
     if (pendingPrompt) {
       localStorage.removeItem('poly_pending_prompt');
@@ -433,5 +424,5 @@
     }
   });
 </script>
-<script src="{{ url_for('static', filename='js/chat.js') }}?v=poly11"></script>
+<script src="{{ url_for('static', filename='js/chat.js') }}?v=poly12"></script>
 {% endblock %}

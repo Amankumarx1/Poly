@@ -409,9 +409,9 @@
                   Import Workspace (.json)
                   <input type="file" id="workspace-import-file" accept=".json,application/json" class="poly-hidden">
                 </label>
-                {% if is_admin %}
+                {% if is_admin and not is_postgres %}
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-snapshot-backup">Snapshot SQLite Backup</button>
-                {% else %}
+                {% elif not is_admin %}
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-logout-all-sessions">Sign Out Other Sessions</button>
                 {% endif %}
                 <span class="text-muted poly-text-12">Export/import projects, prompts &amp; chats (secrets excluded).</span>
@@ -419,6 +419,98 @@
               <div id="workspace-import-status" class="text-muted poly-mt-8 poly-text-12"></div>
             </div>
           </div>
+
+          <div class="settings-card">
+            <div class="card-header">
+              <h2>Account Password</h2>
+              <span class="badge badge-model">{{ (db_user.auth_provider or 'local')|upper }}</span>
+            </div>
+            <div class="card-body">
+              <p class="text-muted poly-mb-12">
+                {% if db_user and db_user.has_password %}
+                Change your local workspace password (10+ characters with uppercase, lowercase, digit, or symbol). Updating it automatically signs out older sessions.
+                {% else %}
+                Set an optional local fallback password (10+ characters) for {{ db_user.email if db_user else current_user.email }}.
+                {% endif %}
+              </p>
+              <div class="poly-col-gap-8">
+                {% if db_user and db_user.has_password %}
+                <input type="password" id="cur-account-password" class="form-input poly-mw-260" autocomplete="current-password"
+                  placeholder="Current password..." aria-label="Current password">
+                {% endif %}
+                <input type="password" id="new-account-password" class="form-input poly-mw-260" autocomplete="new-password"
+                  placeholder="New strong password (10+ chars)..." aria-label="New password">
+                <input type="password" id="confirm-account-password" class="form-input poly-mw-260" autocomplete="new-password"
+                  placeholder="Confirm new password..." aria-label="Confirm new password">
+                <div>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-change-account-password">Update Password</button>
+                </div>
+                <div id="change-password-status" class="text-muted poly-text-12"></div>
+              </div>
+            </div>
+          </div>
+
+          {% if is_admin %}
+          <div class="settings-card full-width">
+            <div class="card-header">
+              <h2>Users Database &amp; Persistence</h2>
+              <span class="badge {% if db_status.is_postgres %}badge-success{% elif db_status.persistent %}badge-model{% else %}badge-warning{% endif %}">
+                {{ db_status.backend|upper }}{% if not db_status.persistent %} · EPHEMERAL{% endif %}
+              </span>
+            </div>
+            <div class="card-body">
+              {% if not db_status.persistent %}
+              <div class="poly-callout-box poly-mb-12">
+                <strong class="poly-callout-title">POSTGRESQL RECOMMENDED ON VERCEL</strong>
+                Connect a managed Neon Postgres or Supabase Postgres database (`DATABASE_URL`) in Vercel Project Environment Variables so registered users, chats, and encrypted BYOK keys persist across serverless restarts.
+              </div>
+              {% endif %}
+              <p class="text-muted poly-mb-12">
+                Active Engine: <strong>{{ db_status.backend }}</strong> &middot; Registered Users: <strong id="admin-users-count">{{ db_status.user_count }}</strong>
+              </p>
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Registered database users table">
+                <table class="pricing-table">
+                  <thead>
+                    <tr>
+                      <th>Email</th>
+                      <th>Name</th>
+                      <th>Auth</th>
+                      <th>Role</th>
+                      <th>Chats / Keys</th>
+                      <th>Active</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-users-table-body">
+                    {% for u in db_users %}
+                    <tr data-user-id="{{ u.id }}">
+                      <td><strong>{{ u.email }}</strong></td>
+                      <td>{{ u.name }}</td>
+                      <td><span class="badge badge-model">{{ (u.auth_provider or 'local')|upper }}</span></td>
+                      <td><span class="badge {% if u.role == 'admin' %}badge-success{% else %}badge-model{% endif %}">{{ (u.role or 'user')|upper }}</span></td>
+                      <td>{{ u.conversation_count or 0 }} / {{ u.account_count or 0 }}</td>
+                      <td>
+                        <input type="checkbox" class="chk-toggle-db-user" data-user-id="{{ u.id }}" data-email="{{ u.email|e }}"
+                          aria-label="Toggle active status for {{ u.email|e }}"
+                          {% if u.is_active %}checked{% endif %}
+                          {% if u.email == current_user.email %}disabled title="Cannot deactivate your active session"{% endif %}>
+                      </td>
+                      <td>
+                        <button type="button" class="btn btn-sm btn-secondary btn-reset-db-user-pw"
+                          data-user-id="{{ u.id }}" data-email="{{ u.email|e }}">Reset Password</button>
+                      </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                      <td colspan="7" class="text-center text-muted poly-p-24">No database user records yet.</td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          {% endif %}
 
           <div class="settings-card">
             <div class="card-header">
@@ -1245,8 +1337,10 @@
   async function saveAllSettings() {
     const budgetInputEl = document.getElementById('monthly-budget-input');
     const monthlyBudget = budgetInputEl ? (parseFloat(budgetInputEl.value) || 0) : 0;
-    const promptCaching = document.getElementById('prompt-caching-toggle').checked;
-    const promptOptimizer = document.getElementById('prompt-optimizer-toggle').checked;
+    const cachingEl = document.getElementById('prompt-caching-toggle');
+    const optimizerEl = document.getElementById('prompt-optimizer-toggle');
+    const promptCaching = cachingEl ? !!cachingEl.checked : true;
+    const promptOptimizer = optimizerEl ? !!optimizerEl.checked : true;
     const chainItems = document.querySelectorAll('.chain-item');
     const fallbackChain = Array.from(chainItems).map(el => el.getAttribute('data-id'));
 
@@ -1612,6 +1706,88 @@
       }
     });
     bind('btn-snapshot-backup', createDatabaseBackupBtn);
+    bind('btn-change-account-password', async (btn) => {
+      const curEl = document.getElementById('cur-account-password');
+      const newEl = document.getElementById('new-account-password');
+      const confEl = document.getElementById('confirm-account-password');
+      const statusEl = document.getElementById('change-password-status');
+      const new_password = newEl ? newEl.value : '';
+      const confirm_password = confEl ? confEl.value : '';
+      const current_password = curEl ? curEl.value : '';
+      if (!new_password || new_password.length < 10) {
+        if (statusEl) statusEl.textContent = 'Use at least 10 characters.';
+        window.PolyUI.toast('New password must be at least 10 characters.', 'warning');
+        return;
+      }
+      if (new_password !== confirm_password) {
+        if (statusEl) statusEl.textContent = 'Passwords do not match.';
+        window.PolyUI.toast('Passwords do not match.', 'warning');
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ current_password, new_password, confirm_password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Password update failed');
+        if (curEl) curEl.value = '';
+        if (newEl) newEl.value = '';
+        if (confEl) confEl.value = '';
+        if (statusEl) statusEl.textContent = data.message || 'Password updated.';
+        window.PolyUI.toast(data.message || 'Password updated.', 'success', 3000);
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        window.PolyUI.toast('Password error: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    document.querySelectorAll('.chk-toggle-db-user').forEach(chk => chk.addEventListener('change', async () => {
+      const uid = chk.dataset.userId;
+      const email = chk.dataset.email || 'user';
+      try {
+        const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_active: chk.checked }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to update user');
+        window.PolyUI.toast(chk.checked ? `Activated ${email}` : `Suspended ${email}`, 'info', 2200);
+      } catch (err) {
+        chk.checked = !chk.checked;
+        window.PolyUI.toast(err.message, 'error');
+      }
+    }));
+    document.querySelectorAll('.btn-reset-db-user-pw').forEach(b => b.addEventListener('click', async () => {
+      const uid = b.dataset.userId;
+      const email = b.dataset.email || 'user';
+      const newPw = await window.PolyUI.promptInput({
+        title: `Reset Password (${email})`,
+        message: 'Enter a temporary strong password (10+ characters with upper/lower/digit/symbol):',
+        placeholder: 'New strong password...',
+        confirmText: 'Set Password',
+      });
+      if (!newPw) return;
+      b.disabled = true;
+      try {
+        const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ new_password: newPw }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Reset failed');
+        window.PolyUI.toast(data.message || 'Password reset.', 'success', 2800);
+      } catch (err) {
+        window.PolyUI.toast(err.message, 'error');
+      } finally {
+        b.disabled = false;
+      }
+    }));
     bind('btn-test-new-acc', testNewAccountCredentials);
     bind('btn-submit-add-acc', () => submitAddAccount());
     bind('btn-submit-edit-acc', () => submitEditAccount());
@@ -1702,5 +1878,5 @@
     });
   });
 </script>
-<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=poly5"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=poly6"></script>
 {% endblock %}

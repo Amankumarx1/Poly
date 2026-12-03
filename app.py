@@ -297,17 +297,17 @@ def inject_global_template_vars() -> Dict[str, Any]:
     is_admin = is_admin_user(user) if user else False
     budget_info = db.check_budget_status() if (user and is_admin) else None
     pricing_map = db.get_model_pricing_dict()
-    accounts = db.list_accounts() if (user and is_admin) else []
-    safe_accounts = [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")} for a in accounts]
-    window_5h = db.summarize_window_5h(safe_accounts) if (user and is_admin) else {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "requests": 0, "refresh_text": "Ready", "refresh_secs": 0, "reset_epoch": 0, "elapsed_pct": 0.0}
+    user_email_clean = (user.get("email") or "").strip().lower() if user else ""
     raw_all_accounts = (
         db.list_accounts(
-            owner_email=user["email"],
+            owner_email=user_email_clean,
             include_shared=(is_admin or Config.ALLOW_SHARED_POOL_FOR_USERS),
         )
         if user
         else []
     )
+    safe_accounts = [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")} for a in raw_all_accounts]
+    window_5h = db.summarize_window_5h(safe_accounts) if user else {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "requests": 0, "refresh_text": "Ready", "refresh_secs": 0, "reset_epoch": 0, "elapsed_pct": 0.0}
     active_providers = sorted({a.get("provider", "claude") for a in raw_all_accounts if a.get("is_active")})
     expose_local_browsers = bool(user and is_admin and not Config.PUBLIC_MODE)
     installed_browsers = chrome_launcher.list_installed_browsers() if expose_local_browsers else []
@@ -319,6 +319,7 @@ def inject_global_template_vars() -> Dict[str, Any]:
     return {
         "current_user": user,
         "is_admin": is_admin,
+        "is_postgres": db.is_postgres(),
         "public_mode": Config.PUBLIC_MODE,
         "allow_user_byok": Config.ALLOW_USER_BYOK,
         "allow_shared_pool_for_users": Config.ALLOW_SHARED_POOL_FOR_USERS,
@@ -369,7 +370,7 @@ def chat_view():
     user_email = user["email"]
     
     active_conv_id = request.args.get("c")
-    req_project_id = (request.args.get("project") or "").strip()
+    req_project_id = (request.args.get("project") or request.args.get("project_id") or "").strip()
     conversations = db.list_conversations(user_email)
 
     active_conv = None
@@ -441,11 +442,13 @@ def _probe_gateway_status() -> dict:
 def settings_view():
     user = get_current_user()
     admin = is_admin_user(user)
-    if admin:
-        try:
+    try:
+        if admin:
             claude_manager.sync_all_claude_5h_windows(max_age_secs=90)
-        except Exception:
-            pass
+        else:
+            claude_manager.sync_all_claude_5h_windows(max_age_secs=90, owner_email=user["email"], include_shared=False)
+    except Exception:
+        pass
     settings = db.get_all_settings() if admin else db.get_user_preferences(user["email"])
     for secret_k in list(settings.keys()):
         if secret_k in ("gateway_api_key", "app_access_pin_hash", "ext_pairing_token", "session_epoch") or secret_k.startswith(("user_epoch:", "user_ext_token:", "user_prefs:")):
@@ -463,6 +466,19 @@ def settings_view():
     ]
     gateway_info = _probe_gateway_status() if admin else {"online": False, "url": "", "port": 0, "masked_key": "", "active_claude_accounts": 0, "active_providers": [], "recent_logs": []}
     stats = db.get_dashboard_stats(user_email=None if admin else user["email"])
+    db_user = db.get_user_by_email(user["email"]) or {
+        "email": user["email"],
+        "name": user.get("name", ""),
+        "auth_provider": session.get("_auth_provider", "local"),
+        "has_password": 0,
+    }
+    db_users = db.list_users() if admin else []
+    db_status = {
+        "backend": "PostgreSQL" if db.is_postgres() else "SQLite",
+        "is_postgres": db.is_postgres(),
+        "persistent": db.is_postgres() or not Config.IS_VERCEL,
+        "user_count": len(db_users) if admin else 0,
+    }
 
     return render_template(
         "settings.html",
@@ -475,6 +491,9 @@ def settings_view():
         gateway_clients=db.list_gateway_clients() if admin else [],
         stats=stats,
         pin_enabled=db.has_app_pin() if admin else False,
+        db_user=db_user,
+        db_users=db_users,
+        db_status=db_status,
         embed_mode=(request.args.get("embed") == "1"),
         extension_dir="chrome-extension/",
     )
@@ -507,11 +526,13 @@ def knowledge_view():
 def dashboard_view():
     user = get_current_user()
     admin = is_admin_user(user)
-    if admin:
-        try:
+    try:
+        if admin:
             claude_manager.sync_all_claude_5h_windows(max_age_secs=90)
-        except Exception:
-            pass
+        else:
+            claude_manager.sync_all_claude_5h_windows(max_age_secs=90, owner_email=user["email"], include_shared=False)
+    except Exception:
+        pass
     stats = db.get_dashboard_stats(user_email=None if admin else user["email"])
     return render_template("dashboard.html", stats=stats)
 
@@ -778,6 +799,26 @@ def api_test_all_user_accounts():
     user_email = user["email"].strip().lower()
     accounts = db.list_accounts(owner_email=user_email, include_shared=False)
     return jsonify({"results": _run_accounts_test_all(accounts)})
+
+
+@app.route("/api/user/accounts/sync-5h", methods=["POST"])
+@login_required
+@security.limiter.limit("20 per minute")
+def api_sync_user_accounts_5h():
+    """Force-refresh live 5-hour timing and token activity for the signed-in user's own Claude accounts."""
+    user = get_current_user()
+    user_email = user["email"].strip().lower()
+    synced_count = claude_manager.sync_all_claude_5h_windows(max_age_secs=0, owner_email=user_email, include_shared=False)
+    accounts = [
+        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
+        for a in db.list_accounts(owner_email=user_email, include_shared=False)
+    ]
+    return jsonify({
+        "success": True,
+        "synced_count": synced_count,
+        "accounts": accounts,
+        "window_5h": db.summarize_window_5h(accounts),
+    })
 
 
 @app.route("/api/user/accounts/<account_id>", methods=["DELETE"])
@@ -1861,6 +1902,8 @@ def api_database_backup():
         # Return only the basename, never the full filesystem path
         import os as _os
         return jsonify({"success": True, "backup_file": _os.path.basename(backup_file), "message": "Database backup created successfully."})
+    except RuntimeError as re_err:
+        return jsonify({"error": str(re_err)}), 400
     except Exception as e:
         logger.exception("Error backing up database: %s", security.redact_secrets(str(e)))
         return jsonify({"error": "Database backup failed. Check server logs."}), 500
@@ -2287,6 +2330,60 @@ def api_logout_all_sessions():
     _sess["_user_epoch"] = new_u_ep
     security.log_security_audit("sessions_revoked_user", actor=user["email"], detail=f"user_epoch={new_u_ep}")
     return jsonify({"success": True, "session_epoch": new_u_ep, "scope": "user"})
+
+
+@app.route("/api/auth/change-password", methods=["POST"])
+@login_required
+@security.limiter.limit("10 per 15 minutes")
+def api_change_password():
+    """Update or set a local password for the signed-in user without revoking their active browser session."""
+    user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    current_pw = str(data.get("current_password") or "")
+    new_pw = str(data.get("new_password") or "")
+    confirm_pw = str(data.get("confirm_password") or "")
+    if confirm_pw and new_pw != confirm_pw:
+        return jsonify({"error": "New passwords do not match."}), 400
+    ok, msg = db.change_user_password(user["email"], current_pw, new_pw)
+    if not ok:
+        return jsonify({"error": msg}), 400
+    session["_user_epoch"] = db.get_user_session_epoch(user["email"])
+    security.log_security_audit("user_password_changed", actor=user["email"])
+    return jsonify({"success": True, "message": msg})
+
+
+@app.route("/api/admin/users", methods=["GET"])
+@admin_required
+def api_admin_list_users():
+    return jsonify({"users": db.list_users()})
+
+
+@app.route("/api/admin/users/<user_id>", methods=["PATCH"])
+@admin_required
+def api_admin_update_user(user_id: str):
+    actor = get_current_user()["email"]
+    data = request.get_json(silent=True) or {}
+    if "is_active" not in data:
+        return jsonify({"error": "is_active field is required."}), 400
+    ok, err = db.set_user_active(user_id, bool(data["is_active"]), acting_email=actor)
+    if not ok:
+        return jsonify({"error": err or "Failed to update user."}), 400
+    security.log_security_audit("admin_user_status", actor=actor, detail=f"user_id={user_id} active={bool(data['is_active'])}")
+    return jsonify({"success": True})
+
+
+@app.route("/api/admin/users/<user_id>/reset-password", methods=["POST"])
+@admin_required
+@security.limiter.limit("10 per 15 minutes")
+def api_admin_reset_user_password(user_id: str):
+    actor = get_current_user()["email"]
+    data = request.get_json(silent=True) or {}
+    new_pw = str(data.get("new_password") or "")
+    ok, msg = db.admin_reset_user_password(user_id, new_pw)
+    if not ok:
+        return jsonify({"error": msg}), 400
+    security.log_security_audit("admin_user_password_reset", actor=actor, detail=f"user_id={user_id}")
+    return jsonify({"success": True, "message": msg})
 
 
 @app.route("/health")

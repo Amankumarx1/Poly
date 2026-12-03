@@ -189,10 +189,11 @@
 
   async function syncLive5hAccounts(btn) {
     const orig = btn.textContent;
+    const syncUrl = btn.dataset.syncUrl || '/api/accounts/sync-5h';
     btn.disabled = true;
     btn.textContent = '↻ Syncing...';
     try {
-      const res = await fetch('/api/accounts/sync-5h', { method: 'POST' });
+      const res = await fetch(syncUrl, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Sync failed');
       if (window.PolyUI) window.PolyUI.toast(`Synced live 5h timing (${data.synced_count || 0} accounts).`, 'success', 2000);

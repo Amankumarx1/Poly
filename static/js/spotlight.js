@@ -150,7 +150,7 @@
         meta: p.description || (p.system_prompt ? 'Custom instructions' : 'Project'),
         run: () => {
           closeSpotlight();
-          window.location.href = _spUrl(`/chat?new=1&project_id=${encodeURIComponent(p.id)}`);
+          window.location.href = _spUrl(`/chat?new=1&project=${encodeURIComponent(p.id)}`);
         },
       }));
 
