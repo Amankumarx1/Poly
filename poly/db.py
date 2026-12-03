@@ -2738,11 +2738,130 @@ def rotate_extension_token() -> str:
 
 
 def verify_extension_token(provided: str) -> bool:
-    """Verify extension pairing secret using constant-time digest comparison."""
-    if not provided or len(provided) < 16:
-        return False
-    expected = get_or_create_extension_token()
-    return bool(expected and hmac.compare_digest(str(provided).strip(), str(expected)))
+    """Verify extension pairing secret (admin or personal user token) using constant-time digest comparison."""
+    ok, _ = resolve_extension_token(provided)
+    return ok
+
+
+def get_or_create_user_extension_token(user_email: str) -> str:
+    """Return persistent encrypted personal Chrome extension pairing token for a signed-in user."""
+    clean_email = (user_email or "").strip().lower()
+    if not clean_email:
+        raise ValueError("User email is required.")
+    skey = f"user_ext_token:{clean_email}"
+    aad = f"user_ext:{clean_email}"
+    stored = get_setting(skey, "")
+    if stored:
+        dec = decrypt_secret(stored, aad=aad)
+        if dec and len(dec) >= 24:
+            return dec
+    new_tok = f"poly-usr-{secrets.token_urlsafe(24)}"
+    set_setting(skey, encrypt_secret(new_tok, aad=aad))
+    return new_tok
+
+
+def rotate_user_extension_token(user_email: str) -> str:
+    """Rotate a user's personal Chrome extension pairing token immediately."""
+    clean_email = (user_email or "").strip().lower()
+    if not clean_email:
+        raise ValueError("User email is required.")
+    skey = f"user_ext_token:{clean_email}"
+    aad = f"user_ext:{clean_email}"
+    new_tok = f"poly-usr-{secrets.token_urlsafe(24)}"
+    set_setting(skey, encrypt_secret(new_tok, aad=aad))
+    return new_tok
+
+
+def resolve_extension_token(provided: str) -> Tuple[bool, str]:
+    """
+    Validate an X-Poly-Ext-Token header against admin or per-user pairing tokens.
+    Returns (is_valid, owner_email) where owner_email is '' for the global admin token.
+    """
+    cand = str(provided or "").strip()
+    if len(cand) < 16:
+        return False, ""
+    admin_tok = get_or_create_extension_token()
+    if admin_tok and hmac.compare_digest(cand, str(admin_tok)):
+        return True, ""
+
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            "SELECT key, value FROM app_settings WHERE key LIKE 'user_ext_token:%'"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    for r in rows:
+        k = str(r["key"] or "")
+        email = k[len("user_ext_token:"):].strip().lower()
+        if not email:
+            continue
+        dec = decrypt_secret(str(r["value"] or ""), aad=f"user_ext:{email}")
+        if dec and hmac.compare_digest(cand, dec):
+            return True, email
+    return False, ""
+
+
+def get_user_preferences(user_email: str) -> Dict[str, Any]:
+    """Return user's personal routing/caching/optimizer preferences overlaid on workspace defaults."""
+    clean_email = (user_email or "").strip().lower()
+    global_settings = get_all_settings()
+    base = {
+        "routing_rules": global_settings.get("routing_rules", Config.DEFAULT_ROUTING_RULES),
+        "prompt_caching_enabled": bool(global_settings.get("prompt_caching_enabled", True)),
+        "prompt_optimizer_enabled": bool(global_settings.get("prompt_optimizer_enabled", True)),
+    }
+    if not clean_email:
+        return base
+    raw = get_setting(f"user_prefs:{clean_email}", "")
+    if not raw:
+        return base
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("routing_rules"), dict):
+                base["routing_rules"] = parsed["routing_rules"]
+            if "prompt_caching_enabled" in parsed:
+                base["prompt_caching_enabled"] = bool(parsed["prompt_caching_enabled"])
+            if "prompt_optimizer_enabled" in parsed:
+                base["prompt_optimizer_enabled"] = bool(parsed["prompt_optimizer_enabled"])
+    except Exception:
+        pass
+    return base
+
+
+def save_user_preferences(
+    user_email: str,
+    routing_rules: Optional[Dict[str, Any]] = None,
+    prompt_caching_enabled: Optional[bool] = None,
+    prompt_optimizer_enabled: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Persist personal routing/caching/optimizer preferences for a single user."""
+    clean_email = (user_email or "").strip().lower()
+    if not clean_email:
+        raise ValueError("User email is required.")
+    current = get_user_preferences(clean_email)
+    if isinstance(routing_rules, dict):
+        valid_provs = set(Config.PROVIDER_CATALOG.keys())
+        sanitized_rules: Dict[str, list] = {}
+        for cat, chain in routing_rules.items():
+            if cat in Config.DEFAULT_ROUTING_RULES and isinstance(chain, list):
+                filtered = [p for p in chain if p in valid_provs]
+                for p in Config.DEFAULT_ROUTING_RULES[cat]:
+                    if p not in filtered:
+                        filtered.append(p)
+                sanitized_rules[cat] = filtered
+        if sanitized_rules:
+            merged = dict(current["routing_rules"])
+            merged.update(sanitized_rules)
+            current["routing_rules"] = merged
+    if prompt_caching_enabled is not None:
+        current["prompt_caching_enabled"] = bool(prompt_caching_enabled)
+    if prompt_optimizer_enabled is not None:
+        current["prompt_optimizer_enabled"] = bool(prompt_optimizer_enabled)
+    set_setting(f"user_prefs:{clean_email}", json.dumps(current))
+    return current
 
 
 def run_startup_self_check() -> Dict[str, Any]:

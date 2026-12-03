@@ -337,7 +337,11 @@ def inject_global_template_vars() -> Dict[str, Any]:
         "provider_catalog": Config.PROVIDER_CATALOG,
         "model_use_cases": Config.MODEL_USE_CASES,
         "active_providers": active_providers,
-        "routing_rules": db.get_routing_rules() if user else Config.DEFAULT_ROUTING_RULES,
+        "routing_rules": (
+            db.get_routing_rules()
+            if (user and is_admin)
+            else (db.get_user_preferences(user["email"]).get("routing_rules", Config.DEFAULT_ROUTING_RULES) if user else Config.DEFAULT_ROUTING_RULES)
+        ),
         "user_projects": db.list_projects(user["email"]) if user else [],
         "conversations": db.list_conversations(user["email"]) if user else [],
     }
@@ -442,9 +446,9 @@ def settings_view():
             claude_manager.sync_all_claude_5h_windows(max_age_secs=90)
         except Exception:
             pass
-    settings = db.get_all_settings() if admin else {}
+    settings = db.get_all_settings() if admin else db.get_user_preferences(user["email"])
     for secret_k in list(settings.keys()):
-        if secret_k in ("gateway_api_key", "app_access_pin_hash", "ext_pairing_token", "session_epoch") or secret_k.startswith("user_epoch:"):
+        if secret_k in ("gateway_api_key", "app_access_pin_hash", "ext_pairing_token", "session_epoch") or secret_k.startswith(("user_epoch:", "user_ext_token:", "user_prefs:")):
             settings.pop(secret_k, None)
     budget_info = db.check_budget_status() if admin else None
     pricing_map = db.get_model_pricing_dict()
@@ -872,7 +876,8 @@ def api_extension_register():
         return resp
 
     ext_token = (request.headers.get("X-Poly-Ext-Token") or "").strip()
-    if not db.verify_extension_token(ext_token):
+    ok_tok, token_owner = db.resolve_extension_token(ext_token)
+    if not ok_tok:
         logger.warning("Blocked extension sync without valid X-Poly-Ext-Token from %s", raw_remote)
         security.log_security_audit("ext_register_denied", detail="Missing or invalid X-Poly-Ext-Token")
         resp = jsonify({"error": "Invalid or missing extension pairing token. Copy it from Settings -> Browser Extension."})
@@ -929,8 +934,8 @@ def api_extension_register():
         except Exception as e:
             logger.debug(f"Could not fetch org for extension register: {e}")
 
-    # Match existing account by exact API key first, or by detected email if sessionKey rotated
-    accounts = db.list_accounts()
+    # Match existing account strictly inside the token owner's scope
+    accounts = db.list_accounts(owner_email=token_owner, include_shared=False)
     existing = next((a for a in accounts if a["api_key"] == key), None)
     if not existing and detected_email:
         existing = next((a for a in accounts if detected_email in (a.get("name") or "").lower()), None)
@@ -959,6 +964,7 @@ def api_extension_register():
             monthly_budget=budget,
             org_uuid=detected_org_uuid,
             cf_cookies=cf_cookies,
+            owner_email=token_owner,
         )
 
     resp = jsonify({
@@ -1913,6 +1919,40 @@ def api_extension_token_manage():
     resp = jsonify({"success": True, "token": tok, "masked": f"{tok[:12]}...{tok[-4:]}"})
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.route("/api/user/extension/token", methods=["POST"])
+@login_required
+@security.limiter.limit("15 per minute")
+def api_user_extension_token_manage():
+    """Reveal or rotate the signed-in user's personal Chrome extension pairing token."""
+    data = request.get_json(silent=True) or {}
+    actor = get_current_user()["email"].strip().lower()
+    if data.get("rotate"):
+        tok = db.rotate_user_extension_token(actor)
+        security.log_security_audit("user_extension_token_rotated", actor=actor)
+    else:
+        tok = db.get_or_create_user_extension_token(actor)
+        security.log_security_audit("user_extension_token_viewed", actor=actor)
+    resp = jsonify({"success": True, "token": tok, "masked": f"{tok[:12]}...{tok[-4:]}"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/user/preferences", methods=["POST"])
+@login_required
+@security.limiter.limit("30 per minute")
+def api_user_preferences_save():
+    """Persist per-user smart routing and prompt optimizer/caching preferences."""
+    user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    saved = db.save_user_preferences(
+        user_email=user["email"],
+        routing_rules=data.get("routing_rules") if isinstance(data.get("routing_rules"), dict) else None,
+        prompt_caching_enabled=data.get("prompt_caching_enabled") if "prompt_caching_enabled" in data else None,
+        prompt_optimizer_enabled=data.get("prompt_optimizer_enabled") if "prompt_optimizer_enabled" in data else None,
+    )
+    return jsonify({"success": True, "preferences": saved, "message": "Preferences saved successfully."})
 
 
 # ==========================================

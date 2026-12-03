@@ -6,12 +6,13 @@
   'use strict';
 
   const TABS = ['all', 'chats', 'projects', 'prompts', 'knowledge'];
+  const _spUrl = (p) => (window.polyUrl ? window.polyUrl(p) : p);
   const PAGE_ROUTES = {
     all: null,
     chats: null,
-    projects: { label: 'Open Projects page', href: '/projects' },
-    prompts: { label: 'Open Prompts page', href: '/prompts' },
-    knowledge: { label: 'Open Knowledge page', href: '/knowledge' },
+    projects: { label: 'Open Projects page', href: _spUrl('/projects') },
+    prompts: { label: 'Open Prompts page', href: _spUrl('/prompts') },
+    knowledge: { label: 'Open Knowledge page', href: _spUrl('/knowledge') },
   };
 
   const state = {
@@ -134,7 +135,7 @@
         canRename: Boolean(c.id),
         run: () => {
           closeSpotlight();
-          window.location.href = c.href || `/chat?c=${encodeURIComponent(c.id)}`;
+          window.location.href = c.href ? _spUrl(c.href) : _spUrl(`/chat?c=${encodeURIComponent(c.id)}`);
         },
       }));
 
@@ -149,7 +150,7 @@
         meta: p.description || (p.system_prompt ? 'Custom instructions' : 'Project'),
         run: () => {
           closeSpotlight();
-          window.location.href = `/chat?new=1&project_id=${encodeURIComponent(p.id)}`;
+          window.location.href = _spUrl(`/chat?new=1&project_id=${encodeURIComponent(p.id)}`);
         },
       }));
 
@@ -165,7 +166,7 @@
         run: () => {
           const content = pr.content || '';
           const chatBox = document.getElementById('chat-textarea');
-          if (chatBox && window.location.pathname === '/chat') {
+          if (chatBox && window.location.pathname.endsWith('/chat')) {
             chatBox.value = content;
             chatBox.dispatchEvent(new Event('input', { bubbles: true }));
             closeSpotlight();
@@ -178,7 +179,7 @@
               localStorage.setItem('poly_pending_prompt', content);
             } catch (_) {}
             closeSpotlight();
-            window.location.href = '/chat?new=1';
+            window.location.href = _spUrl('/chat?new=1');
           }
         },
       }));
@@ -194,7 +195,7 @@
         meta: k.filename || k.media_type || 'Knowledge file',
         run: () => {
           closeSpotlight();
-          window.location.href = `/knowledge?q=${encodeURIComponent(k.title || k.filename || '')}`;
+          window.location.href = _spUrl(`/knowledge?q=${encodeURIComponent(k.title || k.filename || '')}`);
         },
       }));
 
@@ -224,10 +225,10 @@
         run: () => {
           closeSpotlight();
           const btnNew = document.getElementById('btn-new-chat');
-          if (btnNew && window.location.pathname === '/chat') {
+          if (btnNew && window.location.pathname.endsWith('/chat')) {
             btnNew.click();
           } else {
-            window.location.href = '/chat?new=1';
+            window.location.href = _spUrl('/chat?new=1');
           }
         },
       });
@@ -240,7 +241,7 @@
         hintReturn: true,
         run: async () => {
           if (!window.PolyUI || !window.PolyUI.promptInput) {
-            window.location.href = '/projects';
+            window.location.href = _spUrl('/projects');
             return;
           }
           const name = await window.PolyUI.promptInput({
@@ -275,7 +276,7 @@
         meta: 'Edit project instructions & delete projects',
         run: () => {
           closeSpotlight();
-          window.location.href = '/projects';
+          window.location.href = _spUrl('/projects');
         },
       });
     } else if (tab === 'prompts') {
@@ -287,7 +288,7 @@
         hintReturn: true,
         run: () => {
           closeSpotlight();
-          window.location.href = '/prompts';
+          window.location.href = _spUrl('/prompts');
         },
       });
     } else if (tab === 'knowledge') {
@@ -299,7 +300,7 @@
         hintReturn: true,
         run: () => {
           closeSpotlight();
-          window.location.href = '/knowledge';
+          window.location.href = _spUrl('/knowledge');
         },
       });
     }

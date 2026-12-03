@@ -594,11 +594,11 @@ def stream_routed_completion(
             effective_sys_prompt = f"{proj_sp}\n\n{effective_sys_prompt}".strip() if effective_sys_prompt.strip() else proj_sp
     system_prompt = effective_sys_prompt
 
-    settings = db.get_all_settings()
+    settings = db.get_user_preferences(user_email) if user_email else db.get_all_settings()
     if optimize_enabled is None:
         optimize_enabled = bool(settings.get("prompt_optimizer_enabled", True))
 
-    routing_rules = db.get_routing_rules()
+    routing_rules = settings.get("routing_rules") or db.get_routing_rules()
     forced_provider, forced_model = parse_requested_target(requested_model)
 
     pre_optimized: Optional[str] = pre_optimized_override

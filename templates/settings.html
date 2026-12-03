@@ -53,9 +53,7 @@
         </div>
         <div class="poly-page-actions">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-test-all-agents">Test All Agents</button>
-          {% if is_admin %}
           <button type="button" class="btn btn-primary btn-sm" id="btn-save-all-settings">Save changes</button>
-          {% endif %}
         </div>
       </div>
 
@@ -63,10 +61,14 @@
       <div class="poly-pill-tabs poly-pill-tabs-pad" role="tablist" aria-label="Settings sections">
         <button type="button" class="poly-tab-chip active" id="tab-providers-section" role="tab" aria-selected="true" aria-controls="providers-section" data-section="providers-section">Providers &amp; Pool</button>
         <button type="button" class="poly-tab-chip" id="tab-usage-section" role="tab" aria-selected="false" aria-controls="usage-section" data-section="usage-section">Usage &amp; Stats</button>
+        {% if is_admin %}
         <button type="button" class="poly-tab-chip" id="tab-gateway-section" role="tab" aria-selected="false" aria-controls="gateway-section" data-section="gateway-section">Custom Gateway</button>
+        {% endif %}
         <button type="button" class="poly-tab-chip" id="tab-security-section" role="tab" aria-selected="false" aria-controls="security-section" data-section="security-section">Security &amp; Theme</button>
         <button type="button" class="poly-tab-chip" id="tab-routing-section" role="tab" aria-selected="false" aria-controls="routing-section" data-section="routing-section">Smart Routing</button>
+        {% if is_admin %}
         <button type="button" class="poly-tab-chip" id="tab-pricing-section" role="tab" aria-selected="false" aria-controls="pricing-section" data-section="pricing-section">Pricing &amp; Fallback</button>
+        {% endif %}
       </div>
 
       <div id="settings-filter-empty" class="settings-card full-width poly-hidden poly-card-mb">
@@ -80,7 +82,7 @@
       <section id="providers-section" class="poly-tab-panel" role="tabpanel" aria-labelledby="tab-providers-section">
         <!-- Connected Provider Overview Strip -->
         <div class="poly-providers-strip">
-          {% for pid in ['claude', 'gemini', 'groq'] %}
+          {% for pid in ['claude', 'gemini', 'groq', 'openai', 'grok', 'openrouter'] %}
           {% set pinfo = provider_catalog[pid] %}
           {% set is_conn = pid in active_providers %}
           <div class="poly-provider-mini-card">
@@ -269,6 +271,7 @@
         {% include "_usage_stats_content.html" %}
       </section>
 
+      {% if is_admin %}
       <!-- TAB 3: Custom Gateway -->
       <section id="gateway-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-gateway-section">
         <div class="settings-grid">
@@ -358,21 +361,27 @@
           </div>
         </div>
       </section>
+      {% endif %}
 
       <!-- TAB 4: Security & Theme -->
       <section id="security-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-security-section">
         <div class="settings-grid">
           <div class="settings-card">
             <div class="card-header">
-              <h2>Security &amp; Access PIN</h2>
+              <h2>{% if is_admin %}Security &amp; Access PIN{% else %}Security &amp; Extension Pairing{% endif %}</h2>
               <span class="badge {% if pin_enabled %}badge-success{% else %}badge-model{% endif %}">
-                {% if pin_enabled %}PIN ENABLED{% else %}LOCALHOST ONLY{% endif %}
+                {% if is_admin %}{% if pin_enabled %}PIN ENABLED{% else %}LOCALHOST ONLY{% endif %}{% else %}AES-256-GCM VAULT{% endif %}
               </span>
             </div>
             <div class="card-body">
               <p class="text-muted poly-mb-12">
+                {% if is_admin %}
                 Secrets are sealed with Windows DPAPI + AES-256-GCM vault encryption. Optional PIN protects login if you ever enable LAN access.
+                {% else %}
+                Your personal API keys are encrypted with AES-256-GCM and isolated to your account only.
+                {% endif %}
               </p>
+              {% if is_admin %}
               <div class="poly-row-gap-12-wrap">
                 <input type="password" id="app-pin-input" class="form-input poly-mw-260"
                   placeholder="{% if pin_enabled %}Enter new passphrase to change...{% else %}Set 10+ char passphrase (optional)...{% endif %}" aria-label="Workspace Access PIN or passphrase">
@@ -383,8 +392,9 @@
                 </label>
                 {% endif %}
               </div>
+              {% endif %}
               <div class="poly-pin-pair-box">
-                <strong class="poly-text-12">Browser Extension Pairing Token:</strong>
+                <strong class="poly-text-12">{% if is_admin %}Browser Extension Pairing Token:{% else %}Personal Extension Pairing Token:{% endif %}</strong>
                 <code id="ext-pairing-preview">••••••••••••</code>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-ext-token">Copy Token</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-rotate-ext-token">Rotate Token</button>
@@ -398,8 +408,12 @@
                   Import Workspace (.json)
                   <input type="file" id="workspace-import-file" accept=".json,application/json" class="poly-hidden">
                 </label>
+                {% if is_admin %}
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-snapshot-backup">Snapshot SQLite Backup</button>
-                <span class="text-muted poly-text-12">Export/import projects, prompts &amp; chats (secrets excluded). Encrypted AEAD snapshot saves locally.</span>
+                {% else %}
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-logout-all-sessions">Sign Out Other Sessions</button>
+                {% endif %}
+                <span class="text-muted poly-text-12">Export/import projects, prompts &amp; chats (secrets excluded).</span>
               </div>
               <div id="workspace-import-status" class="text-muted poly-mt-8 poly-text-12"></div>
             </div>
@@ -481,6 +495,7 @@
         </div>
       </section>
 
+      {% if is_admin %}
       <!-- TAB 6: Pricing & Fallback -->
       <section id="pricing-section" class="poly-tab-panel poly-hidden" role="tabpanel" aria-labelledby="tab-pricing-section">
         <div class="settings-grid">
@@ -542,6 +557,7 @@
           </div>
         </div>
       </section>
+      {% endif %}
     </div>
   </main>
 </div>
@@ -662,7 +678,10 @@
   data-routing-rules="{{ routing_rules|tojson|forceescape }}"
   data-installed-browsers="{{ installed_browsers|tojson|forceescape }}"
   data-accounts-api-base="{{ '/api/accounts' if is_admin else '/api/user/accounts' }}"
-  data-providers-test-url="{{ '/api/providers/test' if is_admin else '/api/user/providers/test' }}"></div>
+  data-providers-test-url="{{ '/api/providers/test' if is_admin else '/api/user/providers/test' }}"
+  data-ext-token-url="{{ '/api/extension/token' if is_admin else '/api/user/extension/token' }}"
+  data-settings-save-url="{{ '/api/settings' if is_admin else '/api/user/preferences' }}"
+  data-is-admin="{{ '1' if is_admin else '0' }}"></div>
 <script nonce="{{ csp_nonce }}">
   const _cfgDs = (document.getElementById('poly-settings-config-data') || {}).dataset || {};
   const _parseCfg = (raw, fb) => { try { return raw ? JSON.parse(raw) : fb; } catch (_) { return fb; } };
@@ -672,9 +691,13 @@
   const INSTALLED_BROWSERS = _parseCfg(_cfgDs.installedBrowsers, []);
   const ACCOUNTS_API_BASE = _cfgDs.accountsApiBase || '/api/accounts';
   const PROVIDERS_TEST_URL = _cfgDs.providersTestUrl || '/api/providers/test';
+  const EXT_TOKEN_URL = _cfgDs.extTokenUrl || '/api/extension/token';
+  const SETTINGS_SAVE_URL = _cfgDs.settingsSaveUrl || '/api/settings';
+  const IS_ADMIN = _cfgDs.isAdmin === '1';
 
   let activeSettingsTab = 'providers-section';
-  const SETTINGS_TABS = ['providers-section', 'usage-section', 'gateway-section', 'security-section', 'routing-section', 'pricing-section'];
+  const SETTINGS_TABS = Array.from(document.querySelectorAll('.poly-tab-chip[data-section]')).map(el => el.dataset.section);
+  if (!SETTINGS_TABS.length) SETTINGS_TABS.push('providers-section');
 
   function switchSettingsTab(id, opts = {}) {
     if (!SETTINGS_TABS.includes(id)) id = 'providers-section';
@@ -748,12 +771,97 @@
     if (window.PolyUI && window.PolyUI.announceFilter) window.PolyUI.announceFilter(shown, totalCards, 'settings sections');
   }
 
+  const PROVIDER_PLACEHOLDERS = {
+    claude: {
+      name: 'e.g. Claude Personal Key',
+      key: 'sk-ant-api03-... or sk-ant-sid01-...',
+      baseUrl: 'Optional (leave blank for api.anthropic.com)'
+    },
+    gemini: {
+      name: 'e.g. Google Gemini Free',
+      key: 'AIzaSy... (from aistudio.google.com/apikey)',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta'
+    },
+    groq: {
+      name: 'e.g. Groq Free Cloud',
+      key: 'gsk_... (from console.groq.com/keys)',
+      baseUrl: 'https://api.groq.com/openai/v1'
+    },
+    openai: {
+      name: 'e.g. OpenAI ChatGPT',
+      key: 'sk-proj-... or sk-... (from platform.openai.com)',
+      baseUrl: 'https://api.openai.com/v1'
+    },
+    grok: {
+      name: 'e.g. xAI Grok',
+      key: 'xai-... (from console.x.ai)',
+      baseUrl: 'https://api.x.ai/v1'
+    },
+    openrouter: {
+      name: 'e.g. OpenRouter Free',
+      key: 'sk-or-v1-... (from openrouter.ai/keys)',
+      baseUrl: 'https://openrouter.ai/api/v1'
+    }
+  };
+
+  function onAddProviderChange() {
+    const pid = document.getElementById('acc-provider-select').value;
+    const info = PROVIDER_CATALOG[pid] || {};
+    const ph = PROVIDER_PLACEHOLDERS[pid] || {};
+    document.getElementById('acc-model-input').value = info.default_model || '';
+    const baseUrlEl = document.getElementById('acc-base-url-input');
+    if (baseUrlEl) {
+      baseUrlEl.value = info.base_url || '';
+      baseUrlEl.placeholder = ph.baseUrl || 'https://...';
+    }
+    const nameEl = document.getElementById('acc-name-input');
+    if (nameEl) {
+      nameEl.placeholder = ph.name || `e.g. ${info.short_name || pid} Key`;
+    }
+    const keyEl = document.getElementById('acc-key-input');
+    if (keyEl) {
+      keyEl.placeholder = ph.key || 'Paste your provider API key...';
+    }
+    const brSection = document.getElementById('add-acc-browser-section');
+    if (brSection) {
+      const showBrowser = pid === 'claude' && (INSTALLED_BROWSERS || []).length > 0;
+      brSection.classList.toggle('poly-hidden', !showBrowser);
+      if (showBrowser) renderModalBrowserProfiles();
+    }
+    document.getElementById('add-acc-test-result').textContent = info.strengths ? `Best for: ${info.strengths}` : '';
+  }
+
+  function resetAddAccountModalFields() {
+    const nameEl = document.getElementById('acc-name-input');
+    const keyEl = document.getElementById('acc-key-input');
+    const resEl = document.getElementById('add-acc-test-result');
+    if (nameEl) nameEl.value = '';
+    if (keyEl) keyEl.value = '';
+    if (resEl) resEl.textContent = '';
+  }
+
+  function openAddAccountModal() {
+    resetAddAccountModalFields();
+    window.PolyUI.openModal('add-account-modal');
+    onAddProviderChange();
+    const nameEl = document.getElementById('acc-name-input');
+    if (nameEl) setTimeout(() => nameEl.focus(), 20);
+  }
+
   function openAddAccountModalFor(pid) {
-    openAddAccountModal();
+    resetAddAccountModalFields();
     const sel = document.getElementById('acc-provider-select');
-    if (sel) {
+    if (sel && pid) {
       sel.value = pid;
-      onAddProviderChange();
+    }
+    window.PolyUI.openModal('add-account-modal');
+    onAddProviderChange();
+    const keyEl = document.getElementById('acc-key-input');
+    const nameEl = document.getElementById('acc-name-input');
+    if (nameEl && !nameEl.value.trim()) {
+      setTimeout(() => nameEl.focus(), 20);
+    } else if (keyEl) {
+      setTimeout(() => keyEl.focus(), 20);
     }
   }
 
@@ -832,32 +940,22 @@
     });
   }
 
-  function onAddProviderChange() {
-    const pid = document.getElementById('acc-provider-select').value;
-    const info = PROVIDER_CATALOG[pid] || {};
-    document.getElementById('acc-model-input').value = info.default_model || '';
-    document.getElementById('acc-base-url-input').value = info.base_url || '';
-    const nameEl = document.getElementById('acc-name-input');
-    if (!nameEl.value.trim()) {
-      nameEl.placeholder = `e.g. ${info.short_name || pid} Key`;
-    }
-    const brSection = document.getElementById('add-acc-browser-section');
-    if (brSection) {
-      const showBrowser = pid === 'claude' && (INSTALLED_BROWSERS || []).length > 0;
-      brSection.classList.toggle('poly-hidden', !showBrowser);
-      if (showBrowser) renderModalBrowserProfiles();
-    }
-    document.getElementById('add-acc-test-result').textContent = info.strengths ? `Best for: ${info.strengths}` : '';
-  }
-
-  function openAddAccountModal() {
-    window.PolyUI.openModal('add-account-modal');
-    onAddProviderChange();
-    document.getElementById('acc-name-input').focus();
-  }
-
   function closeAddAccountModal() {
     window.PolyUI.closeModal('add-account-modal');
+  }
+
+  function syncEditProviderPlaceholders() {
+    const pid = document.getElementById('edit-acc-provider-select').value;
+    const info = PROVIDER_CATALOG[pid] || {};
+    const ph = PROVIDER_PLACEHOLDERS[pid] || {};
+    const nameEl = document.getElementById('edit-acc-name-input');
+    const keyEl = document.getElementById('edit-acc-key-input');
+    const baseEl = document.getElementById('edit-acc-base-url-input');
+    const modelEl = document.getElementById('edit-acc-model-input');
+    if (nameEl) nameEl.placeholder = ph.name || `e.g. ${info.short_name || pid} Key`;
+    if (keyEl) keyEl.placeholder = ph.key || 'Paste new key (leave blank to keep current)...';
+    if (baseEl) baseEl.placeholder = ph.baseUrl || 'https://...';
+    if (modelEl) modelEl.placeholder = info.default_model || '';
   }
 
   function openEditAccountModal(id, name, budget, provider, defaultModel, baseUrl) {
@@ -869,6 +967,7 @@
     document.getElementById('edit-acc-provider-select').value = provider || 'claude';
     document.getElementById('edit-acc-model-input').value = defaultModel || '';
     document.getElementById('edit-acc-base-url-input').value = baseUrl || '';
+    syncEditProviderPlaceholders();
     window.PolyUI.openModal('edit-account-modal');
     document.getElementById('edit-acc-name-input').focus();
   }
@@ -1169,23 +1268,25 @@
     });
 
     try {
-      const pinInput = document.getElementById('app-pin-input');
-      const clearPinEl = document.getElementById('clear-app-pin-toggle');
       const payload = {
-        monthly_budget: monthlyBudget,
-        fallback_chain: fallbackChain,
         prompt_caching_enabled: promptCaching,
         prompt_optimizer_enabled: promptOptimizer,
         routing_rules: updatedRules,
-        model_pricing: modelPricing
       };
-      if (clearPinEl && clearPinEl.checked) {
-        payload.clear_app_pin = true;
-      } else if (pinInput && pinInput.value.trim()) {
-        payload.app_access_pin = pinInput.value.trim();
+      if (IS_ADMIN) {
+        const pinInput = document.getElementById('app-pin-input');
+        const clearPinEl = document.getElementById('clear-app-pin-toggle');
+        payload.monthly_budget = monthlyBudget;
+        payload.fallback_chain = fallbackChain;
+        payload.model_pricing = modelPricing;
+        if (clearPinEl && clearPinEl.checked) {
+          payload.clear_app_pin = true;
+        } else if (pinInput && pinInput.value.trim()) {
+          payload.app_access_pin = pinInput.value.trim();
+        }
       }
 
-      const res = await fetch('/api/settings', {
+      const res = await fetch(SETTINGS_SAVE_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1448,7 +1549,7 @@
     btn.disabled = true;
     btn.innerHTML = rotate ? 'Rotating...' : 'Loading...';
     try {
-      const res = await fetch('/api/extension/token', {
+      const res = await fetch(EXT_TOKEN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rotate: !!rotate })
@@ -1484,6 +1585,26 @@
     bind('btn-copy-one-time-gw', copyOneTimeClientKey);
     bind('btn-copy-ext-token', (el) => manageExtensionPairingToken(false, el));
     bind('btn-rotate-ext-token', (el) => manageExtensionPairingToken(true, el));
+    bind('btn-logout-all-sessions', async (btn) => {
+      const ok = await window.PolyUI.confirm({
+        title: 'Sign out all other sessions?',
+        message: 'Revokes all other logged-in browsers/devices immediately while keeping your current session active.',
+        confirmText: 'Sign Out Others',
+        dangerous: false,
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/auth/logout-all', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to revoke sessions');
+        window.PolyUI.toast('All other sessions have been signed out.', 'success', 2600);
+      } catch (err) {
+        window.PolyUI.toast('Error: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
     bind('btn-snapshot-backup', createDatabaseBackupBtn);
     bind('btn-test-new-acc', testNewAccountCredentials);
     bind('btn-submit-add-acc', () => submitAddAccount());
@@ -1491,6 +1612,8 @@
 
     const accProvSel = document.getElementById('acc-provider-select');
     if (accProvSel) accProvSel.addEventListener('change', onAddProviderChange);
+    const editProvSel = document.getElementById('edit-acc-provider-select');
+    if (editProvSel) editProvSel.addEventListener('change', syncEditProviderPlaceholders);
     const settingsBrowserSel = document.getElementById('settings-browser-select');
     if (settingsBrowserSel) {
       settingsBrowserSel.addEventListener('change', renderSettingsBrowserProfiles);

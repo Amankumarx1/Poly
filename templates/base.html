@@ -191,9 +191,17 @@
       }
 
       function syncAppInert() {
-        const anyModalOpen = Array.from(document.querySelectorAll('.modal-overlay:not(.poly-hidden)')).some(m => m.style.display !== 'none');
+        const openModals = Array.from(document.querySelectorAll('.modal-overlay:not(.poly-hidden)')).filter(m => m.style.display !== 'none');
+        const anyModalOpen = openModals.length > 0;
         const shell = document.querySelector('.app-layout');
-        if (shell) shell.inert = anyModalOpen;
+        if (shell) {
+          const shellHasModal = openModals.some(m => shell.contains(m));
+          shell.inert = anyModalOpen && !shellHasModal;
+        }
+        document.querySelectorAll('.workspace-shell').forEach((ws) => {
+          const wsHasModal = openModals.some(m => ws.contains(m));
+          ws.inert = anyModalOpen && !wsHasModal;
+        });
         document.body.style.overflow = anyModalOpen ? 'hidden' : '';
       }
 
@@ -576,7 +584,7 @@
           const sf = document.getElementById('poly-settings-frame');
           const sl = document.getElementById('poly-settings-loading');
           if (!sm || !sf) {
-            window.location.href = `/settings#${section}`;
+            window.location.href = window.polyUrl(`/settings#${section}`);
             return;
           }
           window.__polyPendingSettingsSection = section;
@@ -594,7 +602,7 @@
               } catch (_) {}
             });
           }
-          const targetUrl = `/settings?embed=1#${section}`;
+          const targetUrl = window.polyUrl(`/settings?embed=1#${section}`);
           const curSrc = sf.getAttribute('src') || '';
           if (!curSrc || curSrc === 'about:blank') {
             if (sl) sl.classList.remove('poly-hidden');
