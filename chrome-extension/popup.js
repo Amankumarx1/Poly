@@ -223,6 +223,7 @@
     if (res.ok) {
       showMessage(`Connected: ${res.data.message || label}`, true);
       if (prov !== 'claude') apiKeyInputEl.value = '';
+      chrome.runtime.sendMessage({ type: 'POLY_MANUAL_SYNC_DONE' }).catch(() => {});
     } else {
       showMessage(res.error || 'Sync failed.', false);
     }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Poly - Profile Sync Bridge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Auto-connects your Chrome profile Claude sessions and AI provider keys to your Poly AI Workspace.",
   "permissions": [
     "cookies",
@@ -17,6 +17,21 @@
     "https://*.vercel.app/*",
     "http://localhost:*/*",
     "http://127.0.0.1:*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.amankumarx1.xyz/poly*",
+        "https://amankumarx1.xyz/poly*",
+        "https://poly-ai-beta.vercel.app/*",
+        "http://localhost:5000/*",
+        "http://127.0.0.1:5000/*"
+      ],
+      "js": [
+        "poly_page_bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
   ],
   "background": {
     "service_worker": "background.js"

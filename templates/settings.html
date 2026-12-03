@@ -1296,8 +1296,15 @@
     if (!ok) return;
     try {
       const res = await fetch(`${ACCOUNTS_API_BASE}/${id}`, { method: 'DELETE' });
-      if (res.ok) window.location.reload();
-      else {
+      if (res.ok) {
+        const tbody = document.getElementById('accounts-table-body');
+        const row = tbody ? tbody.querySelector(`tr[data-id="${CSS.escape(id)}"]`) : null;
+        if (row) row.remove();
+        if (tbody && !tbody.querySelector('tr[data-id]')) {
+          tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted poly-p-24">No AI accounts connected yet. Add Gemini, Groq, OpenRouter, Grok, ChatGPT, or sync Chrome profiles.</td></tr>';
+        }
+        window.PolyUI.toast('Account removed.', 'success', 2200);
+      } else {
         const data = await res.json().catch(() => ({}));
         window.PolyUI.toast(data.error || 'Failed to remove account.', 'error');
       }

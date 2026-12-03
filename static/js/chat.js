@@ -401,6 +401,12 @@
     }
 
     initChromeLauncherMenu();
+    document.addEventListener('poly-account-synced', () => {
+      refreshAccountDropdown();
+    });
+    window.addEventListener('focus', () => {
+      if (!state.isStreaming) refreshAccountDropdown();
+    });
   }
 
   // ==========================================
@@ -718,6 +724,7 @@
     let buffer = '';
     let accumulatedResponse = '';
     let sawTerminalEvent = false;
+    let extensionFallbackEvent = null;
 
     const processLine = (line) => {
       if (!line.startsWith('data: ')) return;
@@ -727,6 +734,10 @@
         const event = JSON.parse(rawJson);
         if (event.type === 'done' || event.type === 'error') {
           sawTerminalEvent = true;
+        }
+        if (event.type === 'extension_claude_fallback') {
+          extensionFallbackEvent = event;
+          return;
         }
         handleStreamEvent(
           event,
@@ -754,6 +765,20 @@
       }
       if (buffer && buffer.trim()) {
         processLine(buffer.trim());
+      }
+      if (extensionFallbackEvent) {
+        const relayed = await relayClaudeViaExtensionBridge(
+          extensionFallbackEvent,
+          assistantBubble,
+          (newChunk) => {
+            accumulatedResponse += newChunk;
+            updateAssistantBubbleText(assistantBubble, accumulatedResponse);
+          },
+          options
+        );
+        if (relayed) {
+          sawTerminalEvent = true;
+        }
       }
     } catch (err) {
       if (err && err.name === 'AbortError' && assistantBubble) {
@@ -1096,6 +1121,108 @@
         break;
       }
     }
+  }
+
+  function relayClaudeViaExtensionBridge(fallbackEvent, bubble, onChunk, options = {}) {
+    if (document.documentElement.dataset.polyExtBridge !== '1') {
+      showErrorInAssistantBubble(bubble, fallbackEvent.fallback_message || 'Claude session unavailable.');
+      return Promise.resolve(true);
+    }
+    showNoticeBanner('Relaying Claude response cleanly via your Chrome Extension session...');
+    return new Promise((resolve) => {
+      const reqId = `ext_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      let fullText = '';
+      let settled = false;
+
+      const finish = async (hadError, errMsg) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', onMsg);
+        if (state.abortController && state.abortController.signal) {
+          state.abortController.signal.removeEventListener('abort', onAbort);
+        }
+        if (hadError) {
+          showErrorInAssistantBubble(bubble, errMsg || fallbackEvent.fallback_message || 'Chrome extension relay failed.');
+          resolve(true);
+          return;
+        }
+        if (!fullText.trim()) {
+          showErrorInAssistantBubble(bubble, fallbackEvent.fallback_message || 'Empty response from Chrome extension.');
+          resolve(true);
+          return;
+        }
+        let savedMsgId = '';
+        if (state.conversationId) {
+          try {
+            const saveRes = await fetch('/api/chat/bridge-save', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                conversation_id: state.conversationId,
+                user_message_id: (options.userRow && options.userRow.getAttribute('data-id')) || '',
+                content: fullText,
+                model: fallbackEvent.model || 'claude-sonnet-5-5',
+                account_id: fallbackEvent.account_id || '',
+                account_name: fallbackEvent.account_name || 'Chrome Extension',
+                route_reason: fallbackEvent.route_reason || '',
+                optimized_prompt: fallbackEvent.optimized_prompt || '',
+              }),
+            });
+            if (saveRes.ok) {
+              const sd = await saveRes.json().catch(() => ({}));
+              if (sd.message_id) savedMsgId = sd.message_id;
+            }
+          } catch (_) {}
+        }
+        if (savedMsgId) bubble.setAttribute('data-id', savedMsgId);
+        handleStreamEvent({ type: 'done' }, bubble, onChunk, options);
+        resolve(true);
+      };
+
+      const onAbort = () => {
+        window.postMessage({ source: 'poly-web', type: 'POLY_CLAUDE_ABORT', requestId: reqId }, window.location.origin);
+        finish(true, 'Generation stopped by user.');
+      };
+
+      const onMsg = (ev) => {
+        if (ev.source !== window || ev.origin !== window.location.origin) return;
+        const msg = ev.data;
+        if (!msg || msg.source !== 'poly-extension' || msg.type !== 'POLY_CLAUDE_EVENT' || msg.requestId !== reqId) return;
+        const evt = msg.event || {};
+        if (evt.type === 'chunk' && evt.content) {
+          hideNoticeBanner();
+          fullText += evt.content;
+          onChunk(evt.content);
+        } else if (evt.type === 'done') {
+          finish(false);
+        } else if (evt.type === 'error') {
+          finish(true, evt.message);
+        }
+      };
+
+      window.addEventListener('message', onMsg);
+      if (state.abortController && state.abortController.signal) {
+        if (state.abortController.signal.aborted) {
+          onAbort();
+          return;
+        }
+        state.abortController.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      window.postMessage(
+        {
+          source: 'poly-web',
+          type: 'POLY_CLAUDE_STREAM',
+          requestId: reqId,
+          payload: {
+            model: fallbackEvent.model || 'claude-sonnet-5-5',
+            prompt: fallbackEvent.prompt || '',
+            org_uuid: fallbackEvent.org_uuid || '',
+            effort: fallbackEvent.effort || state.selectedEffort || 'medium',
+          },
+        },
+        window.location.origin
+      );
+    });
   }
 
   function setStreamingState(isStreaming) {

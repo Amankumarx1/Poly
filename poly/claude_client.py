@@ -215,9 +215,28 @@ class ClaudeClientManager:
         return ""
 
     @staticmethod
-    def _extract_upstream_error_message(raw_body: str, status_code: int) -> str:
-        """Extract a clean human-readable message from an upstream claude.ai JSON error body."""
+    def _is_cloudflare_challenge(raw_body: str) -> bool:
+        if not raw_body:
+            return False
+        low = raw_body.lower()
+        return any(
+            sig in low
+            for sig in (
+                "<title>just a moment",
+                "cf-browser-verification",
+                "_cf_chl_opt",
+                "challenges.cloudflare.com",
+                "<!doctype html",
+                "<html",
+            )
+        )
+
+    @classmethod
+    def _extract_upstream_error_message(cls, raw_body: str, status_code: int) -> str:
+        """Extract a clean human-readable message from an upstream claude.ai error body."""
         if raw_body:
+            if cls._is_cloudflare_challenge(raw_body):
+                return f"Cloudflare security challenge blocked cloud IP on claude.ai (HTTP {status_code})"
             try:
                 parsed = json.loads(raw_body)
                 if isinstance(parsed, dict):
@@ -858,6 +877,8 @@ class ClaudeClientManager:
         last_error_reason = ""
         saw_quota_exhaustion = False
         saw_auth_error = False
+        saw_cloudflare_block = False
+        last_web_relay_info: Optional[Dict[str, Any]] = None
 
         for model_idx, current_model in enumerate(models_to_try):
             if model_idx > 0 and not fallback_occurred:
@@ -892,6 +913,24 @@ class ClaudeClientManager:
                             cached_org_uuid=current_acc.get("org_uuid") or None,
                         )
                         if not org_uuid:
+                            saw_auth_error = True
+                            saw_cloudflare_block = saw_cloudflare_block or Config.PUBLIC_MODE
+                            last_error_reason = last_error_reason or f"{acc_name}: claude.ai organization lookup blocked or session expired"
+                            last_web_relay_info = {
+                                "model": display_model,
+                                "prompt": self.format_prompt_for_web(
+                                    new_user_message=new_user_message,
+                                    history=full_history,
+                                    system_prompt=system_prompt,
+                                    attachments=attachments,
+                                    is_new=True,
+                                    effort=effort,
+                                ),
+                                "org_uuid": current_acc.get("org_uuid") or "",
+                                "effort": effort,
+                                "account_id": acc_id,
+                                "account_name": acc_name,
+                            }
                             logger.warning(f"Could not get org UUID for account {acc_name}. Session key may have expired.")
                             if acc_idx + 1 < len(candidate_accounts):
                                 next_acc_name = candidate_accounts[acc_idx + 1]["name"]
@@ -1067,13 +1106,23 @@ class ClaudeClientManager:
                             raw_err = self._read_stream_error_text(resp)
                             err_detail = self._extract_upstream_error_message(raw_err, resp.status_code)
                             saw_auth_error = True
-                            last_error_reason = f"{acc_name}: HTTP {resp.status_code} ({err_detail})"
+                            if self._is_cloudflare_challenge(raw_err):
+                                saw_cloudflare_block = True
+                            last_web_relay_info = {
+                                "model": display_model,
+                                "prompt": final_prompt,
+                                "org_uuid": org_uuid,
+                                "effort": effort,
+                                "account_id": acc_id,
+                                "account_name": acc_name,
+                            }
+                            last_error_reason = f"{acc_name}: {err_detail}" if "HTTP" in err_detail else f"{acc_name}: HTTP {resp.status_code} ({err_detail})"
                             logger.warning(f"Claude.ai session rejected (HTTP {resp.status_code}) on {acc_name}: {err_detail}")
                             if acc_idx + 1 < len(candidate_accounts):
                                 next_acc_name = candidate_accounts[acc_idx + 1]["name"]
                                 fallback_occurred = True
                                 fallback_details = f"{acc_name} session expired; switched to {next_acc_name}."
-                                yield f"data: {json.dumps({'type': 'notice', 'content': f'{acc_name} session expired. Switching to {next_acc_name}...' })}\n\n"
+                                yield f"data: {json.dumps({'type': 'notice', 'content': f'{acc_name} session unavailable. Switching to {next_acc_name}...' })}\n\n"
                                 continue
                             break
 
@@ -1342,10 +1391,16 @@ class ClaudeClientManager:
                     "All configured Claude accounts are currently at their Claude free-tier message limits. "
                     "Please connect another Chrome profile or wait for your 5-hour quota to refresh."
                 )
+            elif saw_cloudflare_block or (saw_auth_error and Config.PUBLIC_MODE):
+                err_msg = (
+                    "Cloudflare blocked direct cloud server access to your claude.ai web cookie. "
+                    "Reload or update the Poly Chrome Extension so Poly can relay directly from your browser, "
+                    "or add a free Gemini / Groq / OpenRouter API key in Settings."
+                )
             elif saw_auth_error:
                 err_msg = (
                     f"Claude Chrome profile session expired or rejected ({last_error_reason or 'HTTP 401/403'}). "
-                    "Click a Chrome profile button below to re-sync your claude.ai session."
+                    "Click a Chrome profile button below or re-sync with the Poly Chrome Extension."
                 )
             elif last_error_reason:
                 err_msg = (
@@ -1357,6 +1412,9 @@ class ClaudeClientManager:
                     "All configured Claude accounts are currently unavailable. "
                     "Please verify your Chrome profile sessions or wait a moment and retry."
                 )
+            if (saw_cloudflare_block or saw_auth_error) and last_web_relay_info and not compare_group_id:
+                yield f"data: {json.dumps({'type': 'extension_claude_fallback', 'provider': 'claude', 'model': last_web_relay_info['model'], 'prompt': last_web_relay_info['prompt'], 'org_uuid': last_web_relay_info['org_uuid'], 'effort': last_web_relay_info['effort'], 'account_id': last_web_relay_info['account_id'], 'account_name': last_web_relay_info['account_name'], 'route_reason': route_reason, 'optimized_prompt': optimized_prompt, 'fallback_message': err_msg})}\n\n"
+                return
             yield f"data: {json.dumps({'type': 'error', 'message': err_msg})}\n\n"
 
     def _update_live_window_from_sse(
