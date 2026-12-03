@@ -313,12 +313,13 @@ def is_loopback_ip(ip: str) -> bool:
 def get_client_ip() -> str:
     """
     Return the direct client IP.
-    When TRUST_PROXY_HEADERS=true, ProxyFix or the rightmost proxy-appended IP is used
+    When TRUST_PROXY_HEADERS=true or on Vercel, inspects Vercel-signed / rightmost proxy-appended IP
     (never leftmost XFF[0], which is trivially spoofable for rate-limit bypass).
     """
     remote = request.remote_addr or "127.0.0.1"
-    if os.getenv("TRUST_PROXY_HEADERS", "").lower() == "true" and is_loopback_ip(remote):
-        raw_xff = request.headers.get("X-Forwarded-For", "")
+    trust_proxy = os.getenv("TRUST_PROXY_HEADERS", "").lower() == "true" or bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+    if trust_proxy and is_loopback_ip(remote):
+        raw_xff = (request.headers.get("X-Vercel-Forwarded-For") or request.headers.get("X-Forwarded-For") or "")
         parts = [p.strip() for p in raw_xff.split(",") if p.strip()]
         if parts:
             candidate = parts[-1]
@@ -716,9 +717,12 @@ _CSRF_TOKEN_LEN = 32
 
 def _sign_csrf_seed(seed: str) -> str:
     try:
-        secret = str(current_app.config.get("SECRET_KEY") or "poly-csrf-fallback")
+        secret = str(current_app.config.get("SECRET_KEY") or "")
     except RuntimeError:
-        secret = os.getenv("FLASK_SECRET_KEY", "poly-csrf-fallback")
+        secret = ""
+    if not secret:
+        from poly.config import Config
+        secret = str(getattr(Config, "SECRET_KEY", "") or os.getenv("FLASK_SECRET_KEY", ""))
     return hmac.new(secret.encode("utf-8"), seed.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -877,6 +881,7 @@ def verify_vendor_integrity(static_dir: Path) -> Tuple[bool, list[str]]:
 CSP_DIRECTIVES = {
     "default-src": ["'none'"],
     "script-src": ["'self'", "'unsafe-inline'"],
+    "script-src-attr": ["'none'"],
     "style-src": ["'self'"],
     "style-src-elem": ["'self'"],
     "style-src-attr": ["'none'"],
@@ -1081,7 +1086,7 @@ def verify_audit_log_chain() -> Tuple[bool, int]:
 # ──────────────────────────────────────────────────────────────────────────────
 
 _KEY_RE = re.compile(
-    r"(sk-ant-sid\d{2}-[A-Za-z0-9_\-]+|sk-ant-api\w*-[A-Za-z0-9_\-]+|sk-gw-[A-Za-z0-9_\-]+|sk-[a-zA-Z0-9_\-]{20,}|AIza[0-9A-Za-z\-_]{20,}|gsk_[A-Za-z0-9_\-]{20,}|xai-[A-Za-z0-9_\-]{20,}|sessionKey=[^;\s]+|[?&]key=[^&\s\"']+)",
+    r"(sk-ant-sid\d{2}-[A-Za-z0-9_\-]+|sk-ant-api\w*-[A-Za-z0-9_\-]+|sk-gw-[A-Za-z0-9_\-]+|poly-ext-[A-Za-z0-9_\-]{12,}|sk-[a-zA-Z0-9_\-]{20,}|AIza[0-9A-Za-z\-_]{20,}|gsk_[A-Za-z0-9_\-]{20,}|xai-[A-Za-z0-9_\-]{20,}|Bearer\s+[A-Za-z0-9._\-]{10,}|postgres(?:ql)?://[^:\s/@]+:[^@\s]+@|(?:sessionKey|cf_clearance|__cf_bm|__cf_chl_tk)=[^;\s]+|[?&]key=[^&\s\"']+)",
     re.IGNORECASE,
 )
 

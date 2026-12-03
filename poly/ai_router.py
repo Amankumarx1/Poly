@@ -22,7 +22,7 @@ import requests
 
 from poly.claude_client import claude_manager
 from poly.config import Config
-from poly import db
+from poly import db, security
 from poly.provider_clients import (
     ProviderRequestError,
     call_fast_json_helper,
@@ -771,11 +771,11 @@ def stream_routed_completion(
                 db.mark_account_exhausted(account["id"], minutes=2)
             if has_more_providers:
                 continue
-            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'message': security.redact_secrets(str(exc))})}\n\n"
             return
         except Exception as exc:
             logger.exception("Unexpected error from provider '%s': %s", provider, exc)
             if has_more_providers:
                 continue
-            yield f"data: {json.dumps({'type': 'error', 'message': f'{provider} error: {exc}'})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'message': security.redact_secrets(f'{provider} error: {exc}')})}\n\n"
             return

@@ -20,7 +20,7 @@ except ImportError:
     HAS_CURL_CFFI = False
 
 from poly.config import Config
-from poly import db
+from poly import db, security
 
 logger = logging.getLogger(__name__)
 
@@ -1470,7 +1470,7 @@ class ClaudeClientManager:
             if (saw_cloudflare_block or saw_auth_error) and last_web_relay_info and not compare_group_id:
                 yield f"data: {json.dumps({'type': 'extension_claude_fallback', 'provider': 'claude', 'model': last_web_relay_info['model'], 'prompt': last_web_relay_info['prompt'], 'org_uuid': last_web_relay_info['org_uuid'], 'effort': last_web_relay_info['effort'], 'account_id': last_web_relay_info['account_id'], 'account_name': last_web_relay_info['account_name'], 'route_reason': route_reason, 'optimized_prompt': optimized_prompt, 'fallback_message': err_msg})}\n\n"
                 return
-            yield f"data: {json.dumps({'type': 'error', 'message': err_msg})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'message': security.redact_secrets(err_msg)})}\n\n"
 
     def _update_live_window_from_sse(
         self,

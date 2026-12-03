@@ -92,12 +92,14 @@ class _SubpathProxyMiddleware:
         self.marker = marker
 
     def __call__(self, environ, start_response):
+        environ.pop("HTTP_X_POLY_SUBPATH", None)
+        environ.pop("poly.is_subpath", None)
         path = environ.get("PATH_INFO", "") or "/"
         if path == self.marker or path.startswith(self.marker + "/"):
             remainder = path[len(self.marker):] or "/"
             environ["PATH_INFO"] = remainder
             environ["SCRIPT_NAME"] = self.mount_prefix
-            environ["HTTP_X_POLY_SUBPATH"] = "1"
+            environ["poly.is_subpath"] = True
         return self.wsgi_app(environ, start_response)
 
 
@@ -153,7 +155,7 @@ def enforce_csrf_and_origin_guards():
         parsed_o = _up(req_origin)
         o_host = (parsed_o.netloc or "").lower()
         is_trusted_subpath_origin = (
-            request.headers.get("X-Poly-Subpath") == "1"
+            bool(request.environ.get("poly.is_subpath"))
             and parsed_o.scheme.lower() == "https"
             and o_host in Config.TRUSTED_PROXY_ORIGINS
         )
@@ -168,7 +170,7 @@ def enforce_csrf_and_origin_guards():
             parsed_r = _up(req_ref)
             r_host = (parsed_r.netloc or "").lower()
             is_trusted_subpath_ref = (
-                request.headers.get("X-Poly-Subpath") == "1"
+                bool(request.environ.get("poly.is_subpath"))
                 and (not parsed_r.scheme or parsed_r.scheme.lower() == "https")
                 and r_host in Config.TRUSTED_PROXY_ORIGINS
             )
@@ -563,6 +565,15 @@ def api_sync_accounts_5h():
     })
 
 
+def _get_json_dict(allow_empty: bool = False) -> tuple[dict | None, tuple | None]:
+    raw = request.get_json(silent=True)
+    if raw is None:
+        return ({}, None) if allow_empty else (None, (jsonify({"error": "Invalid JSON object payload."}), 400))
+    if not isinstance(raw, dict):
+        return None, (jsonify({"error": "Invalid JSON object payload."}), 400)
+    return raw, None
+
+
 def _parse_and_validate_new_account(data: dict) -> tuple[dict | None, tuple | None]:
     """Validate and sanitize new AI account / BYOK credential payload."""
     name = security.sanitise_text((data.get("name") or "").strip(), 100)
@@ -572,6 +583,8 @@ def _parse_and_validate_new_account(data: dict) -> tuple[dict | None, tuple | No
     except (TypeError, ValueError):
         return None, (jsonify({"error": "Invalid monthly_budget value."}), 400)
     provider = security.sanitise_text((data.get("provider") or "claude").strip().lower(), 30)
+    if provider not in Config.PROVIDER_CATALOG:
+        return None, (jsonify({"error": f"Unsupported provider '{provider}'."}), 400)
     default_model = security.sanitise_text((data.get("default_model") or "").strip(), 100)
     base_url = (data.get("base_url") or "").strip()
     role_tags = security.sanitise_text((data.get("role_tags") or "").strip(), 200)
@@ -599,6 +612,12 @@ def _parse_and_validate_new_account(data: dict) -> tuple[dict | None, tuple | No
 
 def _parse_and_validate_account_patch(data: dict) -> tuple[dict | None, tuple | None]:
     """Validate and sanitize partial AI account / BYOK update payload."""
+    clean_provider = None
+    if data.get("provider") is not None:
+        clean_provider = security.sanitise_text(str(data["provider"]).strip().lower(), 30)
+        if clean_provider not in Config.PROVIDER_CATALOG:
+            return None, (jsonify({"error": f"Unsupported provider '{clean_provider}'."}), 400)
+
     clean_base_url = None
     if "base_url" in data and data["base_url"] is not None:
         clean_base_url = str(data["base_url"]).strip()
@@ -620,7 +639,7 @@ def _parse_and_validate_account_patch(data: dict) -> tuple[dict | None, tuple | 
         "api_key": str(data["api_key"]).strip() if data.get("api_key") is not None else None,
         "monthly_budget": clean_budget,
         "is_active": data.get("is_active"),
-        "provider": security.sanitise_text(str(data["provider"]).strip().lower(), 30) if data.get("provider") is not None else None,
+        "provider": clean_provider,
         "default_model": security.sanitise_text(data["default_model"], 100) if data.get("default_model") is not None else None,
         "base_url": clean_base_url,
         "role_tags": security.sanitise_text(data["role_tags"], 200) if data.get("role_tags") is not None else None,
@@ -631,7 +650,9 @@ def _parse_and_validate_account_patch(data: dict) -> tuple[dict | None, tuple | 
 @admin_required
 @security.limiter.limit("30 per minute")
 def api_add_account():
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     parsed, err = _parse_and_validate_new_account(data)
     if err:
         return err
@@ -642,7 +663,9 @@ def api_add_account():
 @app.route("/api/accounts/<account_id>", methods=["PATCH"])
 @admin_required
 def api_update_account(account_id: str):
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     parsed, err = _parse_and_validate_account_patch(data)
     if err:
         return err
@@ -698,7 +721,9 @@ def api_test_all_accounts():
 @admin_required
 @security.limiter.limit("20 per minute")
 def api_test_provider_credentials():
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jsonify({"ok": False, "message": "Invalid JSON object payload."}), 400
     provider = (data.get("provider") or "claude").strip().lower()
     api_key = (data.get("api_key") or "").strip()
     model = (data.get("model") or "").strip()
@@ -748,7 +773,9 @@ def api_add_user_account():
     existing = db.list_accounts(owner_email=user_email, include_shared=False)
     if len(existing) >= 20:
         return jsonify({"error": "Personal key limit reached (max 20 per user)."}), 400
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     parsed, err = _parse_and_validate_new_account(data)
     if err:
         return err
@@ -765,7 +792,9 @@ def api_update_user_account(account_id: str):
     acc = db.get_account(account_id)
     if not acc or acc.get("owner_email") != user["email"].strip().lower():
         return jsonify({"error": "Account not found."}), 404
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     parsed, err = _parse_and_validate_account_patch(data)
     if err:
         return err
@@ -838,7 +867,9 @@ def api_delete_user_account(account_id: str):
 def api_test_user_provider_credentials():
     if not Config.ALLOW_USER_BYOK:
         return jsonify({"ok": False, "message": "Personal API keys (BYOK) are disabled."}), 403
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jsonify({"ok": False, "message": "Invalid JSON object payload."}), 400
     provider = (data.get("provider") or "claude").strip().lower()
     api_key = (data.get("api_key") or "").strip()
     model = (data.get("model") or "").strip()
@@ -866,7 +897,7 @@ def _resolve_extension_app_url() -> str:
     """Detect the external Poly workspace URL (supporting /poly subpath proxy and direct hosts)."""
     from urllib.parse import urlparse, urlunparse
 
-    if request.headers.get("X-Poly-Subpath") == "1":
+    if bool(request.environ.get("poly.is_subpath")):
         for hdr in ("Origin", "Referer"):
             raw = (request.headers.get(hdr) or "").strip()
             if raw:
@@ -962,14 +993,23 @@ def api_extension_register():
             resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         return resp, 200
 
+    client_ip = security.get_client_ip()
+    ext_bf_bucket = f"ext_reg:{client_ip}"
+    if security.is_login_blocked(ext_bf_bucket):
+        return _ext_json({"error": "Too many failed extension sync attempts. Try again later."}, 429)
+
     ext_token = (request.headers.get("X-Poly-Ext-Token") or "").strip()
     ok_tok, token_owner = db.resolve_extension_token(ext_token)
     if not ok_tok:
+        security.record_failed_login(ext_bf_bucket)
         logger.warning("Blocked extension sync without valid X-Poly-Ext-Token from %s", raw_remote)
         security.log_security_audit("ext_register_denied", detail="Missing or invalid X-Poly-Ext-Token")
         return _ext_json({"error": "Invalid or missing extension pairing token. Copy it from Settings -> Providers or Security."}, 403)
+    security.clear_failed_logins(ext_bf_bucket)
 
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return _ext_json({"error": "Invalid JSON object payload."}, 400)
     provider = (data.get("provider") or "claude").strip().lower()
     if provider not in Config.PROVIDER_CATALOG:
         return _ext_json({"error": f"Unsupported provider '{provider}'."}, 400)
@@ -1528,7 +1568,9 @@ def api_chat_compare_pick():
 def api_chat_bridge_save():
     """Persist an assistant response streamed client-side through the Poly Chrome Extension Bridge."""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     conv_id = str(data.get("conversation_id") or "").strip()
     user_msg_id = str(data.get("user_message_id") or "").strip()
     content = security.sanitise_text(str(data.get("content") or ""), 200_000).strip()
@@ -1894,7 +1936,9 @@ def api_upload_file():
 @app.route("/api/settings", methods=["POST"])
 @admin_required
 def api_update_settings():
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     
     if "monthly_budget" in data:
         try:
@@ -2035,7 +2079,9 @@ def api_gateway_logs():
 def api_gateway_clients():
     if request.method == "GET":
         return jsonify({"clients": db.list_gateway_clients()})
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     label = security.sanitise_text((data.get("label") or "").strip(), 40)
     if not label:
         return jsonify({"error": "Client label is required."}), 400
@@ -2061,7 +2107,9 @@ def api_gateway_client_item(client_id: str):
         if ok:
             security.log_security_audit("gateway_client_revoked", actor=actor, detail=f"id={client_id}")
         return jsonify({"success": ok})
-    data = request.get_json() or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     active = bool(data.get("is_active", True))
     ok = db.toggle_gateway_client(client_id, active)
     if ok:
@@ -2111,7 +2159,9 @@ def api_user_extension_token_manage():
 def api_user_preferences_save():
     """Persist per-user smart routing and prompt optimizer/caching preferences."""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     saved = db.save_user_preferences(
         user_email=user["email"],
         routing_rules=data.get("routing_rules") if isinstance(data.get("routing_rules"), dict) else None,
@@ -2284,7 +2334,9 @@ def api_knowledge():
         project_id = (request.form.get("project_id") or "").strip()
         media_type = f.mimetype or "text/plain"
     else:
-        data = request.get_json() or {}
+        data, jerr = _get_json_dict()
+        if jerr:
+            return jerr
         title = security.sanitise_title((data.get("title") or "").strip())
         content_text = security.sanitise_text((data.get("content") or "").strip(), 400_000)
         filename = secure_filename(data.get("filename") or f"{title[:32]}.md") or "note.md"
@@ -2398,7 +2450,9 @@ def api_logout_all_sessions():
 def api_change_password():
     """Update or set a local password for the signed-in user without revoking their active browser session."""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     current_pw = str(data.get("current_password") or "")
     new_pw = str(data.get("new_password") or "")
     confirm_pw = str(data.get("confirm_password") or "")
@@ -2422,7 +2476,9 @@ def api_admin_list_users():
 @admin_required
 def api_admin_update_user(user_id: str):
     actor = get_current_user()["email"]
-    data = request.get_json(silent=True) or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     if "is_active" not in data:
         return jsonify({"error": "is_active field is required."}), 400
     ok, err = db.set_user_active(user_id, bool(data["is_active"]), acting_email=actor)
@@ -2437,7 +2493,9 @@ def api_admin_update_user(user_id: str):
 @security.limiter.limit("10 per 15 minutes")
 def api_admin_reset_user_password(user_id: str):
     actor = get_current_user()["email"]
-    data = request.get_json(silent=True) or {}
+    data, jerr = _get_json_dict()
+    if jerr:
+        return jerr
     new_pw = str(data.get("new_password") or "")
     ok, msg = db.admin_reset_user_password(user_id, new_pw)
     if not ok:

@@ -1592,8 +1592,10 @@ _COMMON_PASSWORDS = {
 
 
 def validate_password_strength(password: str) -> Tuple[bool, str]:
-    """Enforce strong password rules (10+ chars, 4+ distinct, non-sequential/common)."""
+    """Enforce strong password rules (10-256 chars, 4+ distinct, non-sequential/common)."""
     raw = str(password or "")
+    if len(raw) > 256:
+        return False, "Password must not exceed 256 characters."
     lower = raw.strip().lower()
     weak_seq = (
         "01234567890123456789" in lower
@@ -1669,9 +1671,11 @@ def create_local_user(email: str, password: str, name: str = "", role: str = "us
 
 
 def verify_local_user(email: str, password: str) -> Optional[Dict[str, Any]]:
-    """Verify email + password with constant-time dummy scrypt work on missing/OAuth-only accounts."""
+    """Verify email + password with bounded scrypt work on missing/OAuth-only accounts."""
     clean_email = (email or "").strip().lower()
     raw_pw = str(password or "")
+    if len(raw_pw) > 256:
+        return None
     conn = get_db_connection()
     try:
         row = conn.execute(
@@ -3248,6 +3252,16 @@ def _norm_import_text(val: Any, max_len: int) -> str:
     return txt[:max_len]
 
 
+def _sanitize_import_timestamp(val: Any) -> Optional[str]:
+    import re as _re
+    if not isinstance(val, str):
+        return None
+    s = val.strip()
+    if _re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", s):
+        return s[:40]
+    return None
+
+
 def _nfc_normalize_bundle(obj: Any) -> Any:
     """Normalize dict keys & string values to Unicode NFC before schema allowlist & ID checks."""
     if isinstance(obj, str):
@@ -3412,8 +3426,8 @@ def import_workspace_bundle(
                         _norm_import_text(c.get("effort") or "medium", 16),
                         1 if c.get("optimize_prompt", 1) else 0,
                         _norm_import_text(c.get("project_id") or "", 64),
-                        c.get("created_at"),
-                        c.get("updated_at"),
+                        _sanitize_import_timestamp(c.get("created_at")),
+                        _sanitize_import_timestamp(c.get("updated_at")),
                     ),
                 )
             for cid, m in new_msgs:
@@ -3440,7 +3454,7 @@ def import_workspace_bundle(
                         str(m.get("route_reason") or ""),
                         str(m.get("optimized_prompt") or ""),
                         str(m.get("compare_group_id") or ""),
-                        m.get("created_at"),
+                        _sanitize_import_timestamp(m.get("created_at")),
                     ),
                 )
         return summary

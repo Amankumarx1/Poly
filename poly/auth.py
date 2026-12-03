@@ -171,10 +171,13 @@ def login_required(f: Callable) -> Callable:
 
 def _safe_redirect(url: Optional[str], fallback: str) -> str:
     """
-    Return `url` only if it is a relative path on the same host.
-    Prevents open-redirect attacks via crafted next_url.
+    Return `url` only if it is a clean relative path on the same host.
+    Prevents open-redirect attacks (including //, scheme://, /\\, or control chars).
     """
     if not url:
+        return fallback
+    if any(ord(c) < 32 for c in url) or "\\" in url:
+        logger.warning("Malformed/open-redirect attempt blocked: %s", url)
         return fallback
     # Accept only relative URLs (no scheme, no leading //)
     if url.startswith("//") or "://" in url:
