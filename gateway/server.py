@@ -31,14 +31,7 @@ from poly.claude_client import claude_manager, resolve_model_id  # noqa: E402
 from poly.config import Config  # noqa: E402
 from poly import db, security  # noqa: E402
 
-logger = logging.getLogger("custom_gateway")
-if not logger.handlers:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(logging.Formatter("[%(asctime)s] %(levelname)s [%(name)s]: %(message)s", "%Y-%m-%d %H:%M:%S"))
-    handler.addFilter(security.SecretRedactingFilter())
-    logger.addHandler(handler)
-logger.setLevel(logging.INFO)
-security.suppress_crash_dumps()
+logger = security.configure_logging("custom_gateway")
 
 gateway_app = Flask("custom_gateway")
 gateway_app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2 MB cap on Gateway JSON payloads
@@ -176,16 +169,7 @@ def _extract_client_label() -> str:
     return "sdk"
 
 
-def _make_sse_response(generator: Generator[str, None, None]) -> Response:
-    """Return PEP 3333 compliant SSE Response without Waitress-forbidden hop-by-hop headers."""
-    return Response(
-        generator,
-        mimetype="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
-    )
+_make_sse_response = security.make_sse_response
 
 
 def _extract_blocks_and_attachments(content: Any, tool_calls: Any = None) -> Tuple[str, List[Dict[str, Any]]]:

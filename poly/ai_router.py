@@ -6,11 +6,9 @@ user prompts prior to dispatch.
 """
 
 import html as html_lib
-import ipaddress
 import json
 import logging
 import re
-import socket
 from typing import Any, Dict, Generator, List, Optional, Tuple
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
@@ -382,32 +380,8 @@ def _fetch_web_search_context(query: str, max_results: int = 5) -> str:
     )
 
 
-def _is_safe_public_url(url: str) -> bool:
-    """Block localhost, loopback, link-local, and private network URLs before fetching."""
-    try:
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            return False
-        host = parsed.hostname.lower()
-        if host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
-            return False
-        try:
-            ip = ipaddress.ip_address(host)
-            return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast)
-        except ValueError:
-            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-            for info in infos[:3]:
-                addr = info[4][0]
-                ip = ipaddress.ip_address(addr)
-                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-                    return False
-            return True
-    except Exception:
-        return False
-
-
 def _fetch_url_content(url: str, max_chars: int = 3500) -> str:
-    """Fetch an external webpage URL safely (pinned DNS SSRF protection, validated redirects, bounded bytes)."""
+    """Fetch an external webpage URL safely (canonical SSRF validator + pinned DNS + bounded bytes)."""
     from urllib.parse import urljoin
     from poly import security
 
@@ -423,11 +397,8 @@ def _fetch_url_content(url: str, max_chars: int = 3500) -> str:
     try:
         resp = None
         for _hop in range(4):
-            if not _is_safe_public_url(current_url):
-                return ""
-            parsed_cur = urlparse(current_url)
-            cur_host = (parsed_cur.hostname or "").strip().lower()
-            if cur_host in ("localhost", "127.0.0.1", "::1"):
+            ok_u, _ = security.validate_provider_base_url(current_url, allow_local_override=False)
+            if not ok_u:
                 return ""
             resp = security.safe_requests_call(
                 "GET",

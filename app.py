@@ -1,15 +1,10 @@
-import base64
-from datetime import timedelta
-import io
 import json
 import logging
-from logging.handlers import RotatingFileHandler
 import os
 import re
 import sys
 from typing import Any, Dict
-import zipfile
-import requests
+
 from flask import (
     Flask,
     Response,
@@ -25,6 +20,7 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 
+from datetime import timedelta
 from poly import ai_router, db, provider_clients, security
 from poly.auth import admin_required, auth_bp, get_current_user, init_oauth, is_admin_user, login_required
 from poly.claude_client import claude_manager
@@ -37,39 +33,15 @@ from poly.routes import (
     register_workspace_routes,
 )
 
-# Setup production logging with rotation (falls back cleanly to stdout on read-only serverless)
-log_formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s]: %(message)s")
-_log_filter = security.SecretRedactingFilter()
-
-file_handler = None
-try:
-    os.makedirs(Config.LOG_DIR, exist_ok=True)
-    file_handler = RotatingFileHandler(
-        Config.LOG_FILE,
-        maxBytes=Config.LOG_MAX_BYTES,
-        backupCount=Config.LOG_BACKUP_COUNT,
-        encoding="utf-8",
-    )
-    file_handler.setFormatter(log_formatter)
-    file_handler.setLevel(logging.INFO)
-    file_handler.addFilter(_log_filter)
-except OSError:
-    file_handler = None
-
-console_handler = logging.StreamHandler(sys.stdout)
-console_handler.setFormatter(log_formatter)
-console_handler.setLevel(logging.INFO)
-console_handler.addFilter(_log_filter)
-
-root_logger = logging.getLogger()
-root_logger.setLevel(logging.INFO)
-if file_handler and not any(isinstance(h, RotatingFileHandler) for h in root_logger.handlers):
-    root_logger.addHandler(file_handler)
-if not any(isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler) for h in root_logger.handlers):
-    root_logger.addHandler(console_handler)
-security.suppress_crash_dumps()
-
-logger = logging.getLogger("claude_chat")
+# Setup standardized logging with rotation and secret redaction
+logger = security.configure_logging(
+    "claude_chat",
+    log_file=Config.LOG_FILE,
+    log_dir=Config.LOG_DIR,
+    max_bytes=Config.LOG_MAX_BYTES,
+    backup_count=Config.LOG_BACKUP_COUNT,
+    attach_to_root=True,
+)
 
 _has_oauth = bool(
     (Config.GOOGLE_CLIENT_ID and Config.GOOGLE_CLIENT_SECRET)

@@ -50,6 +50,94 @@ def resolve_model_id(model_id: str) -> str:
     return MODEL_ALIASES.get(cleaned, (model_id or "").strip())
 
 
+def persist_and_emit_completion(
+    *,
+    conversation_id: str,
+    user_message_id: str,
+    provider: str,
+    model_used: str,
+    account_id: str,
+    account_name: str,
+    full_response: str,
+    input_tokens: int,
+    output_tokens: int,
+    effort: str,
+    fallback_occurred: bool,
+    fallback_details: str,
+    route_reason: str,
+    optimized_prompt: str,
+    compare_group_id: str = "",
+    client_label: str = "",
+    cache_creation_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    include_fallback_meta: bool = False,
+) -> Generator[str, None, None]:
+    """Single canonical helper to log token usage, persist assistant reply, and yield metadata + done SSE events."""
+    assistant_msg_id = str(uuid.uuid4())
+    estimated_cost = 0.0
+    usage_source = "web" if conversation_id else "gateway"
+    try:
+        estimated_cost = db.log_token_usage(
+            conversation_id=conversation_id or None,
+            message_id=user_message_id or None,
+            model=model_used,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_creation_tokens=cache_creation_tokens,
+            cache_read_tokens=cache_read_tokens,
+            account_id=account_id,
+            account_name=account_name,
+            provider=provider,
+            source=usage_source,
+            client_label=client_label,
+        )
+    except Exception as exc:
+        logger.warning("Failed to log token usage for %s: %s", provider, exc)
+
+    if conversation_id:
+        try:
+            db.add_message(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=full_response,
+                model_used=model_used,
+                account_id=account_id,
+                account_name=account_name,
+                fallback_occurred=fallback_occurred,
+                fallback_details=fallback_details,
+                custom_id=assistant_msg_id,
+                provider_used=provider,
+                route_reason=route_reason,
+                optimized_prompt=optimized_prompt,
+                compare_group_id=compare_group_id,
+            )
+        except Exception as exc:
+            logger.warning("Could not save assistant message for %s: %s", provider, exc)
+
+    usage_info = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_creation_input_tokens": cache_creation_tokens,
+        "cache_read_input_tokens": cache_read_tokens,
+    }
+    meta_evt: Dict[str, Any] = {
+        "type": "metadata",
+        "message_id": assistant_msg_id,
+        "provider": provider,
+        "model": model_used,
+        "effort": effort,
+        "account_id": account_id,
+        "account_name": account_name,
+        "usage": usage_info,
+        "cost": estimated_cost,
+    }
+    if include_fallback_meta:
+        meta_evt["fallback"] = fallback_occurred
+        meta_evt["fallback_details"] = fallback_details
+    yield f"data: {json.dumps(meta_evt)}\n\n"
+    yield f"data: {json.dumps({'type': 'done'})}\n\n"
+
+
 class ClaudeClientManager:
     """Manages official Anthropic API accounts with multi-account pooling, failover, and usage tracking."""
 
@@ -406,49 +494,27 @@ class ClaudeClientManager:
                             usage_info["cache_read_input_tokens"] = getattr(final_message.usage, "cache_read_input_tokens", 0) or 0
 
                     full_response = "".join(accumulated_text)
-                    estimated_cost = 0.0
-                    assistant_msg_id = str(uuid.uuid4())
-                    usage_source = "web" if conversation_id else "gateway"
-                    try:
-                        estimated_cost = db.log_token_usage(
-                            conversation_id=conversation_id or None,
-                            message_id=user_message_id or None,
-                            model=current_model,
-                            input_tokens=usage_info["input_tokens"],
-                            output_tokens=usage_info["output_tokens"],
-                            cache_creation_tokens=usage_info["cache_creation_input_tokens"],
-                            cache_read_tokens=usage_info["cache_read_input_tokens"],
-                            account_id=acc_id,
-                            account_name=acc_name,
-                            provider="claude",
-                            source=usage_source,
-                            client_label=client_label,
-                        )
-                    except Exception as dbe:
-                        logger.warning("Could not log usage to DB: %s", dbe)
-
-                    if conversation_id:
-                        try:
-                            assistant_msg_id = db.add_message(
-                                conversation_id=conversation_id,
-                                role="assistant",
-                                content=full_response,
-                                model_used=current_model,
-                                account_id=acc_id,
-                                account_name=acc_name,
-                                fallback_occurred=fallback_occurred,
-                                fallback_details=fallback_details,
-                                custom_id=assistant_msg_id,
-                                provider_used="claude",
-                                route_reason=route_reason,
-                                optimized_prompt=optimized_prompt,
-                                compare_group_id=compare_group_id,
-                            )
-                        except Exception as dbe:
-                            logger.warning("Could not log message to DB: %s", dbe)
-
-                    yield f"data: {json.dumps({'type': 'metadata', 'message_id': assistant_msg_id, 'provider': 'claude', 'model': current_model, 'effort': effort, 'account_id': acc_id, 'account_name': acc_name, 'fallback': fallback_occurred, 'fallback_details': fallback_details, 'usage': usage_info, 'cost': estimated_cost})}\n\n"
-                    yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                    yield from persist_and_emit_completion(
+                        conversation_id=conversation_id,
+                        user_message_id=user_message_id,
+                        provider="claude",
+                        model_used=current_model,
+                        account_id=acc_id,
+                        account_name=acc_name,
+                        full_response=full_response,
+                        input_tokens=usage_info["input_tokens"],
+                        output_tokens=usage_info["output_tokens"],
+                        effort=effort,
+                        fallback_occurred=fallback_occurred,
+                        fallback_details=fallback_details,
+                        route_reason=route_reason,
+                        optimized_prompt=optimized_prompt,
+                        compare_group_id=compare_group_id,
+                        client_label=client_label,
+                        cache_creation_tokens=usage_info["cache_creation_input_tokens"],
+                        cache_read_tokens=usage_info["cache_read_input_tokens"],
+                        include_fallback_meta=True,
+                    )
 
                     generation_succeeded = True
                     break

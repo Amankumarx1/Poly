@@ -245,7 +245,7 @@ def _init_postgres_schema(conn) -> None:
         user_email TEXT NOT NULL,
         title TEXT NOT NULL,
         system_prompt TEXT DEFAULT '',
-        selected_model TEXT DEFAULT 'claude-3-5-sonnet-20241022',
+        selected_model TEXT DEFAULT 'claude-sonnet-4-5-20250929',
         effort TEXT DEFAULT 'medium',
         optimize_prompt INTEGER DEFAULT 1,
         project_id TEXT DEFAULT '',
@@ -440,7 +440,7 @@ def _init_sqlite_schema(conn) -> None:
             user_email TEXT NOT NULL,
                 title TEXT NOT NULL,
                 system_prompt TEXT DEFAULT '',
-                selected_model TEXT DEFAULT 'claude-3-5-sonnet-20241022',
+                selected_model TEXT DEFAULT 'claude-sonnet-4-5-20250929',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
@@ -1607,80 +1607,6 @@ def verify_app_pin(pin: str) -> bool:
 # Conversation Operations
 # ==========================================
 
-def get_web_conv_uuid(conversation_id: str, account_id: str) -> Optional[str]:
-    """Retrieve mapped claude.ai conversation UUID for an account if one exists."""
-    uuid_val, _ = get_web_conv_state(conversation_id, account_id)
-    return uuid_val
-
-
-def get_web_conv_state(conversation_id: str, account_id: str) -> Tuple[Optional[str], str]:
-    """Retrieve (web_conv_uuid, last_synced_msg_id) for cross-agent memory continuity."""
-    conn = get_db_connection()
-    try:
-        row = conn.execute(
-            "SELECT web_conv_uuid, last_synced_msg_id FROM account_web_conversations WHERE conversation_id = ? AND account_id = ?",
-            (conversation_id, account_id)
-        ).fetchone()
-        if not row:
-            return None, ""
-        return str(row["web_conv_uuid"]), str(row["last_synced_msg_id"] or "")
-    finally:
-        conn.close()
-
-
-def save_web_conv_uuid(conversation_id: str, account_id: str, web_conv_uuid: str, last_synced_msg_id: str = "") -> None:
-    """Store mapped claude.ai conversation UUID and sync cursor for an account."""
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute(
-                """INSERT INTO account_web_conversations (conversation_id, account_id, web_conv_uuid, last_synced_msg_id, created_at)
-                   VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-                   ON CONFLICT(conversation_id, account_id) DO UPDATE SET
-                     web_conv_uuid = excluded.web_conv_uuid,
-                     last_synced_msg_id = excluded.last_synced_msg_id,
-                     created_at = CURRENT_TIMESTAMP""",
-                (conversation_id, account_id, web_conv_uuid, last_synced_msg_id)
-            )
-    finally:
-        conn.close()
-
-
-def update_web_conv_sync(conversation_id: str, account_id: str, last_synced_msg_id: str) -> None:
-    """Update the last message ID already known to this claude.ai web conversation."""
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute(
-                "UPDATE account_web_conversations SET last_synced_msg_id = ? WHERE conversation_id = ? AND account_id = ?",
-                (last_synced_msg_id, conversation_id, account_id)
-            )
-    finally:
-        conn.close()
-
-
-def clear_web_conv_state(conversation_id: str, account_id: Optional[str] = None) -> None:
-    """
-    Reset cached claude.ai thread mappings.
-    - When account_id is None: clears all mappings for conversation_id (Edit/Regenerate rewind).
-    - When account_id is given: clears only that account's stale/404 thread mapping.
-    """
-    if not conversation_id:
-        return
-    conn = get_db_connection()
-    try:
-        with conn:
-            if account_id:
-                conn.execute(
-                    "DELETE FROM account_web_conversations WHERE conversation_id = ? AND account_id = ?",
-                    (conversation_id, account_id),
-                )
-            else:
-                conn.execute("DELETE FROM account_web_conversations WHERE conversation_id = ?", (conversation_id,))
-    finally:
-        conn.close()
-
-
 def create_conversation(
     user_email: str,
     title: str = "New Chat",
@@ -2015,12 +1941,17 @@ def get_current_month_spend(account_id: Optional[str] = None) -> float:
         conn.close()
 
 
-def check_budget_status(account_id: Optional[str] = None) -> Dict[str, Any]:
+def check_budget_status(account_id: Optional[str] = None, user_email: Optional[str] = None) -> Dict[str, Any]:
     """
-    Evaluates current month spend against budget.
-    If account_id is None, checks pooled status across all active accounts.
+    Evaluate current month spend against budget.
+    If account_id is given, inspects that account; else inspects caller/pool accounts.
     """
-    accounts = list_accounts()
+    if user_email is not None:
+        clean_user = (user_email or "").strip().lower()
+        allow_shared = (not clean_user) or Config.ALLOW_SHARED_POOL_FOR_USERS or Config.is_admin_email(clean_user)
+        accounts = list_accounts(owner_email=clean_user if clean_user else "", include_shared=allow_shared)
+    else:
+        accounts = list_accounts()
 
     if account_id:
         # Check specific account
@@ -2050,7 +1981,7 @@ def check_budget_status(account_id: Optional[str] = None) -> Dict[str, Any]:
     spend_pct = (current_spend / monthly_budget) if monthly_budget > 0 else 0.0
 
     pricing_map = get_model_pricing_dict()
-    cheapest_model = "claude-3-haiku-20240307"
+    cheapest_model = "claude-haiku-4-5-20251001"
     lowest_cost = float("inf")
     for mid, info in pricing_map.items():
         avg_cost = (float(info.get("cost_per_m_input", 1.0)) + float(info.get("cost_per_m_output", 5.0))) / 2.0
@@ -2060,6 +1991,15 @@ def check_budget_status(account_id: Optional[str] = None) -> Dict[str, Any]:
 
     status = "normal"
     msg = ""
+    if spend_pct >= Config.BUDGET_BLOCK_PCT:
+        status = "blocked"
+        msg = f"Monthly budget 100% reached (${current_spend:.2f} / ${monthly_budget:.2f})."
+    elif spend_pct >= Config.BUDGET_THROTTLE_PCT:
+        status = "throttled"
+        msg = f"Budget above {int(Config.BUDGET_THROTTLE_PCT * 100)}% (${current_spend:.2f} / ${monthly_budget:.2f}); routing to efficient model."
+    elif spend_pct >= Config.BUDGET_WARNING_PCT:
+        status = "warning"
+        msg = f"Budget above {int(Config.BUDGET_WARNING_PCT * 100)}% (${current_spend:.2f} / ${monthly_budget:.2f})."
 
     return {
         "current_spend": round(current_spend, 4),
@@ -2304,91 +2244,6 @@ def _hash_gateway_key(raw_key: str) -> str:
 
 def _legacy_sha256_gateway_key(raw_key: str) -> str:
     return hashlib.sha256((raw_key or "").encode("utf-8")).hexdigest()
-
-
-def get_or_create_extension_token() -> str:
-    """Return persistent high-entropy Chrome extension pairing secret (encrypted in settings)."""
-    stored = get_setting("ext_pairing_token", "")
-    if stored:
-        dec = decrypt_secret(stored, aad="setting:ext_pairing_token")
-        if dec and len(dec) >= 24:
-            return dec
-    new_tok = f"poly-ext-{secrets.token_urlsafe(24)}"
-    set_setting("ext_pairing_token", encrypt_secret(new_tok, aad="setting:ext_pairing_token"))
-    return new_tok
-
-
-def rotate_extension_token() -> str:
-    """Rotate Chrome extension pairing secret immediately."""
-    new_tok = f"poly-ext-{secrets.token_urlsafe(24)}"
-    set_setting("ext_pairing_token", encrypt_secret(new_tok, aad="setting:ext_pairing_token"))
-    return new_tok
-
-
-def verify_extension_token(provided: str) -> bool:
-    """Verify extension pairing secret (admin or personal user token) using constant-time digest comparison."""
-    ok, _ = resolve_extension_token(provided)
-    return ok
-
-
-def get_or_create_user_extension_token(user_email: str) -> str:
-    """Return persistent encrypted personal Chrome extension pairing token for a signed-in user."""
-    clean_email = (user_email or "").strip().lower()
-    if not clean_email:
-        raise ValueError("User email is required.")
-    skey = f"user_ext_token:{clean_email}"
-    aad = f"user_ext:{clean_email}"
-    stored = get_setting(skey, "")
-    if stored:
-        dec = decrypt_secret(stored, aad=aad)
-        if dec and len(dec) >= 24:
-            return dec
-    new_tok = f"poly-usr-{secrets.token_urlsafe(24)}"
-    set_setting(skey, encrypt_secret(new_tok, aad=aad))
-    return new_tok
-
-
-def rotate_user_extension_token(user_email: str) -> str:
-    """Rotate a user's personal Chrome extension pairing token immediately."""
-    clean_email = (user_email or "").strip().lower()
-    if not clean_email:
-        raise ValueError("User email is required.")
-    skey = f"user_ext_token:{clean_email}"
-    aad = f"user_ext:{clean_email}"
-    new_tok = f"poly-usr-{secrets.token_urlsafe(24)}"
-    set_setting(skey, encrypt_secret(new_tok, aad=aad))
-    return new_tok
-
-
-def resolve_extension_token(provided: str) -> Tuple[bool, str]:
-    """
-    Validate an X-Poly-Ext-Token header against admin or per-user pairing tokens.
-    Returns (is_valid, owner_email) where owner_email is '' for the global admin token.
-    """
-    cand = str(provided or "").strip()
-    if len(cand) < 16:
-        return False, ""
-    admin_tok = get_or_create_extension_token()
-    if admin_tok and hmac.compare_digest(cand, str(admin_tok)):
-        return True, ""
-
-    conn = get_db_connection()
-    try:
-        rows = conn.execute(
-            "SELECT key, value FROM app_settings WHERE key LIKE 'user_ext_token:%'"
-        ).fetchall()
-    finally:
-        conn.close()
-
-    for r in rows:
-        k = str(r["key"] or "")
-        email = k[len("user_ext_token:"):].strip().lower()
-        if not email:
-            continue
-        dec = decrypt_secret(str(r["value"] or ""), aad=f"user_ext:{email}")
-        if dec and hmac.compare_digest(cand, dec):
-            return True, email
-    return False, ""
 
 
 def get_user_preferences(user_email: str) -> Dict[str, Any]:

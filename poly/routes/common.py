@@ -1,22 +1,13 @@
 """common.py — Shared route helpers and per-request caching utilities."""
 
 import requests
-from flask import Response, g, jsonify, request
+from flask import g, jsonify, request
 
-from poly import db
+from poly import db, security
 from poly.config import Config
 
 
-def _make_sse_response(generator) -> Response:
-    """Wrap an SSE generator in standard PEP 3333 compliant streaming headers."""
-    return Response(
-        generator,
-        mimetype="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
-    )
+_make_sse_response = security.make_sse_response
 
 
 def _get_cached_accounts(owner_email: str | None = None, include_shared: bool = True) -> list[dict]:

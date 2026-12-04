@@ -9,9 +9,9 @@ import logging
 import uuid
 from typing import Any, Dict, Generator, List, Optional, Tuple
 
-from poly.claude_client import EFFORT_INSTRUCTIONS, claude_manager
+from poly.claude_client import EFFORT_INSTRUCTIONS, claude_manager, persist_and_emit_completion
 from poly.config import Config
-from poly import db, security
+from poly import security
 
 logger = logging.getLogger("claude_chat.providers")
 
@@ -35,71 +35,7 @@ def _build_effort_system_prompt(system_prompt: str, effort: str) -> str:
     return "\n\n".join(parts)
 
 
-def _persist_and_emit_completion(
-    conversation_id: str,
-    user_message_id: str,
-    provider: str,
-    model_used: str,
-    account_id: str,
-    account_name: str,
-    full_response: str,
-    input_tokens: int,
-    output_tokens: int,
-    effort: str,
-    fallback_occurred: bool,
-    fallback_details: str,
-    route_reason: str,
-    optimized_prompt: str,
-    compare_group_id: str = "",
-    client_label: str = "",
-) -> Generator[str, None, None]:
-    """Log token usage, persist assistant message, and emit metadata + done SSE events."""
-    assistant_msg_id = str(uuid.uuid4())
-    estimated_cost = 0.0
-    usage_source = "web" if conversation_id else "gateway"
-    try:
-        estimated_cost = db.log_token_usage(
-            conversation_id=conversation_id or None,
-            message_id=user_message_id or None,
-            model=model_used,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cache_creation_tokens=0,
-            cache_read_tokens=0,
-            account_id=account_id,
-            account_name=account_name,
-            provider=provider,
-            source=usage_source,
-            client_label=client_label,
-        )
-    except Exception as exc:
-        logger.warning("Failed to log token usage for %s: %s", provider, exc)
-
-    if conversation_id:
-        db.add_message(
-            conversation_id=conversation_id,
-            role="assistant",
-            content=full_response,
-            model_used=model_used,
-            account_id=account_id,
-            account_name=account_name,
-            fallback_occurred=fallback_occurred,
-            fallback_details=fallback_details,
-            custom_id=assistant_msg_id,
-            provider_used=provider,
-            route_reason=route_reason,
-            optimized_prompt=optimized_prompt,
-            compare_group_id=compare_group_id,
-        )
-
-    usage_info = {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cache_creation_input_tokens": 0,
-        "cache_read_input_tokens": 0,
-    }
-    yield f"data: {json.dumps({'type': 'metadata', 'message_id': assistant_msg_id, 'provider': provider, 'model': model_used, 'effort': effort, 'account_id': account_id, 'account_name': account_name, 'usage': usage_info, 'cost': estimated_cost})}\n\n"
-    yield f"data: {json.dumps({'type': 'done'})}\n\n"
+_persist_and_emit_completion = persist_and_emit_completion
 
 
 class OpenAICompatibleAdapter:

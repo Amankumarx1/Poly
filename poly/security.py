@@ -31,7 +31,7 @@ from typing import Any, Callable, Deque, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
-from flask import current_app, g, jsonify, request, session
+from flask import Response, current_app, g, jsonify, request, session
 
 logger = logging.getLogger("security")
 
@@ -409,11 +409,11 @@ def _is_blocked_ip(ip_obj: ipaddress._BaseAddress, allow_private: bool = False) 
     return False
 
 
-def validate_provider_base_url(url: str) -> Tuple[bool, str]:
+def validate_provider_base_url(url: str, allow_local_override: bool = True) -> Tuple[bool, str]:
     """
-    Validate optional custom provider base_url against SSRF, metadata IPs, mapped IPv6, and DNS resolution.
-    Allows HTTPS remote public hosts; loopback targets are permitted only in local mode or when
-    ALLOW_LOCAL_PROVIDER_URLS=true.
+    Validate optional external/provider URL against SSRF, metadata IPs, mapped IPv6, and DNS resolution.
+    Allows HTTPS remote public hosts; loopback targets are permitted only when allow_local_override=True
+    in local mode or when ALLOW_LOCAL_PROVIDER_URLS=true.
     """
     clean = (url or "").strip()
     if not clean:
@@ -435,11 +435,14 @@ def validate_provider_base_url(url: str) -> Tuple[bool, str]:
     if not hostname:
         return False, "base_url must specify a hostname."
 
-    try:
-        from poly.config import Config
-        allow_local = (not Config.PUBLIC_MODE) or Config.ALLOW_LOCAL_PROVIDER_URLS
-    except Exception:
-        allow_local = os.getenv("PUBLIC_MODE", "").lower() != "true"
+    if allow_local_override:
+        try:
+            from poly.config import Config
+            allow_local = (not Config.PUBLIC_MODE) or Config.ALLOW_LOCAL_PROVIDER_URLS
+        except Exception:
+            allow_local = os.getenv("PUBLIC_MODE", "").lower() != "true"
+    else:
+        allow_local = False
 
     if hostname in ("localhost", "127.0.0.1", "::1"):
         if allow_local:
@@ -552,11 +555,14 @@ def safe_requests_call(
     if not hostname:
         raise ValueError("Outbound URL missing hostname.")
 
-    try:
-        from poly.config import Config
-        allow_local = (not Config.PUBLIC_MODE) or Config.ALLOW_LOCAL_PROVIDER_URLS
-    except Exception:
-        allow_local = os.getenv("PUBLIC_MODE", "").lower() != "true"
+    if allow_local_override:
+        try:
+            from poly.config import Config
+            allow_local = (not Config.PUBLIC_MODE) or Config.ALLOW_LOCAL_PROVIDER_URLS
+        except Exception:
+            allow_local = os.getenv("PUBLIC_MODE", "").lower() != "true"
+    else:
+        allow_local = False
 
     is_loopback = hostname in ("localhost", "127.0.0.1", "::1")
     if is_loopback and not allow_local:
@@ -1133,3 +1139,56 @@ def suppress_crash_dumps() -> None:
             ctypes.windll.kernel32.SetErrorMode(0x0003)
     except Exception:
         pass
+
+
+def make_sse_response(generator) -> Response:
+    """Wrap an SSE generator in standard PEP 3333 compliant streaming headers."""
+    return Response(
+        generator,
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+def configure_logging(
+    logger_name: str = "",
+    *,
+    log_file: Optional[Path | str] = None,
+    log_dir: Optional[Path | str] = None,
+    max_bytes: int = 10 * 1024 * 1024,
+    backup_count: int = 5,
+    attach_to_root: bool = False,
+) -> logging.Logger:
+    """Configure standardized stdout + optional rotating file logging with secret redaction."""
+    import sys
+    from logging.handlers import RotatingFileHandler
+
+    formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s]: %(message)s")
+    log_filter = SecretRedactingFilter()
+    target = logging.getLogger() if attach_to_root else logging.getLogger(logger_name)
+    target.setLevel(logging.INFO)
+
+    if log_file and not any(isinstance(h, RotatingFileHandler) for h in target.handlers):
+        try:
+            if log_dir:
+                os.makedirs(log_dir, exist_ok=True)
+            fh = RotatingFileHandler(log_file, maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8")
+            fh.setFormatter(formatter)
+            fh.setLevel(logging.INFO)
+            fh.addFilter(log_filter)
+            target.addHandler(fh)
+        except OSError:
+            pass
+
+    if not any(isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler) for h in target.handlers):
+        ch = logging.StreamHandler(sys.stdout)
+        ch.setFormatter(formatter)
+        ch.setLevel(logging.INFO)
+        ch.addFilter(log_filter)
+        target.addHandler(ch)
+
+    suppress_crash_dumps()
+    return logging.getLogger(logger_name) if logger_name else target

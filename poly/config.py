@@ -205,7 +205,6 @@ class Config:
     # Shared Redis rate-limit / auth-lockout store (Upstash REST API works cleanly in serverless too)
     UPSTASH_REDIS_REST_URL = (os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL") or "").strip().rstrip("/")
     UPSTASH_REDIS_REST_TOKEN = (os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN") or "").strip()
-    REDIS_URL = (os.getenv("REDIS_URL") or "").strip()
 
     # Multi-user BYOK & shared pool controls (strict per-user isolation by default)
     ALLOW_USER_BYOK = os.getenv("ALLOW_USER_BYOK", "true").lower() != "false"
@@ -238,12 +237,12 @@ class Config:
     ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
     ALLOWED_DOC_TYPES = {"application/pdf"}
 
-    # Claude Free Tier Model Catalog (Free web models only)
+    # Official Anthropic Claude Model Catalog
     DEFAULT_MODELS = [
         {
-            "id": "claude-sonnet-5-5",
-            "name": "Sonnet 5.5",
-            "description": "Most efficient for simpler tasks (Default flagship free model).",
+            "id": "claude-sonnet-4-5-20250929",
+            "name": "Claude Sonnet 4.5",
+            "description": "Balanced intelligence and coding speed (Default flagship model).",
             "is_default": True,
             "cost_per_m_input": 3.00,
             "cost_per_m_output": 15.00,
@@ -251,9 +250,9 @@ class Config:
             "cost_per_m_cache_read": 0.30,
         },
         {
-            "id": "claude-haiku-5-5",
-            "name": "Haiku 5.5",
-            "description": "Fast & ultra-lightweight free model for quick answers.",
+            "id": "claude-haiku-4-5-20251001",
+            "name": "Claude Haiku 4.5",
+            "description": "Fast, cost-efficient model for quick answers and summaries.",
             "is_default": False,
             "cost_per_m_input": 0.80,
             "cost_per_m_output": 4.00,
@@ -261,9 +260,9 @@ class Config:
             "cost_per_m_cache_read": 0.08,
         },
         {
-            "id": "claude-sonnet-5",
-            "name": "Sonnet 5",
-            "description": "Balanced reasoning and coding free model.",
+            "id": "claude-sonnet-4-20250514",
+            "name": "Claude Sonnet 4",
+            "description": "Reliable general coding and technical documentation.",
             "is_default": False,
             "cost_per_m_input": 3.00,
             "cost_per_m_output": 15.00,
@@ -271,9 +270,9 @@ class Config:
             "cost_per_m_cache_read": 0.30,
         },
         {
-            "id": "claude-sonnet-4-6",
-            "name": "Sonnet 4.6",
-            "description": "Previous generation Sonnet (Available until December 8).",
+            "id": "claude-3-5-sonnet-20241022",
+            "name": "Claude 3.5 Sonnet",
+            "description": "Previous-generation compatibility model.",
             "is_default": False,
             "cost_per_m_input": 3.00,
             "cost_per_m_output": 15.00,
@@ -295,11 +294,11 @@ class Config:
             "name": "Anthropic Claude",
             "short_name": "Claude",
             "badge_color": "#d97706",
-            "default_model": "claude-sonnet-5-5",
-            "models": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+            "default_model": "claude-sonnet-4-5-20250929",
+            "models": ["claude-sonnet-4-5-20250929", "claude-haiku-4-5-20251001", "claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022"],
             "base_url": "",
             "strengths": "Coding, debugging, architecture, deep reasoning",
-            "is_free_tier": True,
+            "is_free_tier": False,
         },
         "gemini": {
             "id": "gemini",
@@ -367,10 +366,10 @@ class Config:
     }
 
     MODEL_USE_CASES = {
-        "claude-sonnet-5-5": "Coding, Debugging & Complex Reasoning",
-        "claude-haiku-5-5": "Fast Code Edits & Quick Q&A",
-        "claude-sonnet-5": "Balanced Coding & Technical Docs",
-        "claude-sonnet-4-6": "Code Review, Writing & Docs",
+        "claude-sonnet-4-5-20250929": "Coding, Debugging & Complex Reasoning",
+        "claude-haiku-4-5-20251001": "Fast Code Edits & Quick Q&A",
+        "claude-sonnet-4-20250514": "Balanced Coding & Technical Docs",
+        "claude-3-5-sonnet-20241022": "Code Review, Writing & Docs",
         "gemini-2.5-flash": "Web Browsing, Search & Long Docs",
         "gemini-2.5-pro": "Deep Reasoning, Research & Vision",
         "gemini-2.0-flash": "Fast Search & Summarization",
