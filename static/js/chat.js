@@ -211,17 +211,9 @@
 
     const draftKey = `poly_draft_${state.conversationId || 'new'}`;
     try {
-      const qParam = new URLSearchParams(window.location.search).get('q');
-      if (qParam && !elements.chatTextarea.value) {
-        elements.chatTextarea.value = qParam.slice(0, 4000);
-        const cleanUrl = new URL(window.location.href);
-        cleanUrl.searchParams.delete('q');
-        window.history.replaceState({}, '', cleanUrl.toString());
-      } else {
-        const savedDraft = localStorage.getItem(draftKey);
-        if (savedDraft && !elements.chatTextarea.value) {
-          elements.chatTextarea.value = savedDraft;
-        }
+      const savedDraft = localStorage.getItem(draftKey);
+      if (savedDraft && !elements.chatTextarea.value) {
+        elements.chatTextarea.value = savedDraft;
       }
     } catch (_) {}
     if (elements.chatTextarea.value) {

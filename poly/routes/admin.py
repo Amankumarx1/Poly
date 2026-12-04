@@ -1,16 +1,14 @@
 """admin.py — Settings, gateway, tokens, session/password management, admin users, and health routes."""
 
 import base64
-import io
 import json
 import logging
 import os
 import re
 import time
-import zipfile
 import requests
 from pathlib import Path
-from flask import Response, jsonify, render_template, request, send_file, session
+from flask import Response, jsonify, render_template, request, session
 from werkzeug.utils import secure_filename
 
 from poly import ai_router, db, provider_clients, security
@@ -351,28 +349,6 @@ def register_admin_routes(app):
     def api_admin_audit_logs():
         ok, count = security.verify_audit_log_chain()
         return jsonify({"chain_ok": ok, "total_entries": count, "entries": _read_recent_audit_entries(60)})
-
-
-    @app.route("/api/extension/download", methods=["GET"])
-    @login_required
-    def api_download_companion_extension():
-        """Serve the clean, official-API companion MV3 extension folder as a zip archive."""
-        ext_root = Path(Config.BASE_DIR) / "chrome-extension"
-        if not ext_root.is_dir():
-            return jsonify({"error": "Companion extension package unavailable."}), 404
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for item in sorted(ext_root.rglob("*")):
-                if item.is_file():
-                    rel = item.relative_to(ext_root).as_posix()
-                    zf.write(item, arcname=f"poly-companion/{rel}")
-        buf.seek(0)
-        return send_file(
-            buf,
-            mimetype="application/zip",
-            as_attachment=True,
-            download_name="poly-companion-extension.zip",
-        )
 
 
     @app.route("/api/admin/users/<user_id>/reset-password", methods=["POST"])

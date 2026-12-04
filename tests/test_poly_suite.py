@@ -472,12 +472,11 @@ def test_ui_inventory_routes_and_interactive_elements_smoke(flask_app):
         "btn-logout-all-sessions",
         "btn-snapshot-backup",
         "btn-open-admin-console",
-        "btn-download-companion-ext",
     ):
         assert f'id="{el_id}"' in settings_html, f"Missing #{el_id} in /settings DOM"
 
 
-def test_admin_console_and_companion_extension(flask_app):
+def test_admin_console_user_management(flask_app):
     from poly import db
 
     c_user = flask_app.test_client()
@@ -537,18 +536,6 @@ def test_admin_console_and_companion_extension(flask_app):
     assert dl.status_code == 200
     assert db.get_user_by_email(new_email) is None
     assert db.get_user_by_email(user_email) is not None
-
-    # Clean MV3 companion extension download contains zero cookie-scraping permissions
-    ext_dl = c_admin.get("/api/extension/download")
-    assert ext_dl.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(ext_dl.data), "r") as zf:
-        names = set(zf.namelist())
-        assert "poly-companion/manifest.json" in names
-        assert "poly-companion/popup.html" in names
-        assert "poly-companion/popup.js" in names
-        assert "poly-companion/background.js" in names
-        manifest = json.loads(zf.read("poly-companion/manifest.json").decode("utf-8"))
-        assert "cookies" not in manifest.get("permissions", [])
-        assert not manifest.get("host_permissions")
+    assert c_admin.get("/api/extension/download").status_code == 404
 
 
