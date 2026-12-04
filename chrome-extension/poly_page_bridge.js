@@ -12,7 +12,7 @@
 
   function notifyReady() {
     window.postMessage(
-      { source: 'poly-extension', type: 'POLY_BRIDGE_READY', version: '1.2.0' },
+      { source: 'poly-extension', type: 'POLY_BRIDGE_READY', version: '1.3.0' },
       window.location.origin
     );
   }
@@ -24,6 +24,45 @@
 
     if (msg.type === 'POLY_PING_BRIDGE') {
       notifyReady();
+      return;
+    }
+
+    if (msg.type === 'POLY_PAIR_EXTENSION' && msg.requestId) {
+      const reqId = msg.requestId;
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'POLY_PAIR_EXTENSION',
+            token: msg.token || '',
+            appUrl: msg.appUrl || '',
+            label: msg.label || '',
+          },
+          (resp) => {
+            const lastErr = chrome.runtime.lastError;
+            window.postMessage(
+              {
+                source: 'poly-extension',
+                type: 'POLY_PAIR_RESULT',
+                requestId: reqId,
+                ok: Boolean(!lastErr && resp && resp.ok),
+                message: (lastErr && lastErr.message) || (resp && resp.message) || 'Extension paired.',
+              },
+              window.location.origin
+            );
+          }
+        );
+      } catch (err) {
+        window.postMessage(
+          {
+            source: 'poly-extension',
+            type: 'POLY_PAIR_RESULT',
+            requestId: reqId,
+            ok: false,
+            message: (err && err.message) || 'Extension runtime unavailable.',
+          },
+          window.location.origin
+        );
+      }
       return;
     }
 

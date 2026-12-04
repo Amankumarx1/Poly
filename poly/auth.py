@@ -1,10 +1,18 @@
 """auth.py — Authentication blueprint with brute-force protection, session hardening, and OAuth."""
 
+import base64
+from email.message import EmailMessage
+import hashlib
+import hmac
+import json
 import logging
 import os
 import secrets
+import smtplib
+import time
 from functools import wraps
-from typing import Callable, Optional, Dict, Any
+from typing import Callable, Optional, Dict, Any, Tuple
+import requests
 
 from flask import (
     Blueprint,
@@ -197,13 +205,14 @@ def login():
         return redirect(url_for("chat_view"))
 
     req_mode = (request.args.get("mode") or "login").strip().lower()
-    if req_mode not in ("login", "register", "forgot"):
+    if req_mode not in ("login", "register", "forgot", "reset"):
         req_mode = "login"
 
     csrf_token = security.generate_csrf_token()
     auth0_configured = _auth0_configured()
     google_configured = _google_configured()
     oauth_configured = auth0_configured or google_configured
+    email_reset_configured = bool(os.getenv("RESEND_API_KEY") or os.getenv("SMTP_HOST"))
 
     return render_template(
         "login.html",
@@ -215,6 +224,10 @@ def login():
         has_allowed_emails=bool(Config.ALLOWED_EMAILS),
         allowed_count=len(Config.ALLOWED_EMAILS),
         pin_required=db.has_app_pin(),
+        email_reset_configured=email_reset_configured,
+        reset_token=(request.args.get("token") or "").strip() if req_mode == "reset" else "",
+        reset_valid=False,
+        reset_error="",
         csrf_token=csrf_token,
     )
 
@@ -600,3 +613,228 @@ def dev_login():
     logger.info("Workspace login success from %s as %s", ip, workspace_email)
     flash("Signed in to Poly workspace.", "info")
     return redirect(target)
+
+
+# ── Self-Service Password Reset (HMAC + Epoch + Hash Prefix bound) ────────────
+
+def _password_reset_signing_key() -> bytes:
+    secret = (Config.SECRET_KEY or "").encode("utf-8")
+    return hmac.new(secret, b"poly-self-service-pw-reset-v1", hashlib.sha256).digest()
+
+
+def _b64u_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64u_decode(val: str) -> bytes:
+    pad = "=" * ((4 - len(val) % 4) % 4)
+    return base64.urlsafe_b64decode(val + pad)
+
+
+def generate_password_reset_token(email: str, ttl_seconds: int = 1800) -> Optional[str]:
+    """Create a single-use, time-limited password reset token bound to user epoch and password hash prefix."""
+    clean_email = (email or "").strip().lower()
+    info = db.get_user_password_fingerprint(clean_email)
+    if not info or not bool(info.get("is_active", True)):
+        return None
+    if Config.ALLOWED_EMAILS and clean_email not in Config.ALLOWED_EMAILS:
+        return None
+    exp = int(time.time()) + max(60, int(ttl_seconds))
+    payload = {
+        "e": clean_email,
+        "exp": exp,
+        "ep": int(db.get_user_session_epoch(clean_email)),
+        "fp": str(info.get("password_hash_prefix") or ""),
+        "n": secrets.token_urlsafe(8),
+    }
+    raw_payload = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload_b64 = _b64u_encode(raw_payload)
+    sig = hmac.new(_password_reset_signing_key(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload_b64}.{_b64u_encode(sig)}"
+
+
+def verify_password_reset_token(token: str) -> Tuple[bool, Optional[str], str]:
+    """Verify HMAC signature, expiry, user active state, session epoch, and password fingerprint."""
+    raw = (token or "").strip()
+    if not raw or "." not in raw or len(raw) > 1024:
+        return False, None, "Invalid or malformed password reset link."
+    try:
+        payload_b64, sig_b64 = raw.split(".", 1)
+        expected_sig = hmac.new(_password_reset_signing_key(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+        got_sig = _b64u_decode(sig_b64)
+        if not hmac.compare_digest(expected_sig, got_sig):
+            return False, None, "Invalid or tampered password reset link."
+        data = json.loads(_b64u_decode(payload_b64).decode("utf-8"))
+        email = str(data.get("e") or "").strip().lower()
+        exp = int(data.get("exp") or 0)
+        tok_epoch = int(data.get("ep") or 0)
+        tok_fp = str(data.get("fp") or "")
+    except Exception:
+        return False, None, "Invalid or malformed password reset link."
+
+    if exp < int(time.time()):
+        return False, None, "This password reset link has expired. Please request a new one."
+
+    info = db.get_user_password_fingerprint(email)
+    if not info or not bool(info.get("is_active", True)):
+        return False, None, "This account is not eligible for password reset."
+    if Config.ALLOWED_EMAILS and email not in Config.ALLOWED_EMAILS:
+        return False, None, "This account is not authorized on this workspace."
+
+    current_epoch = int(db.get_user_session_epoch(email))
+    current_fp = str(info.get("password_hash_prefix") or "")
+    if tok_epoch != current_epoch or not hmac.compare_digest(tok_fp, current_fp):
+        return False, None, "This password reset link has already been used or superseded."
+
+    return True, email, ""
+
+
+def _send_password_reset_email(email: str, reset_url: str) -> Tuple[bool, str]:
+    """Send reset email via Resend HTTPS API or SMTP if configured."""
+    resend_key = os.getenv("RESEND_API_KEY", "").strip()
+    from_addr = (os.getenv("RESEND_FROM_EMAIL") or os.getenv("SMTP_FROM") or "Poly AI <noreply@poly.local>").strip()
+    subject = "Reset your Poly AI password"
+    body_text = (
+        "You requested a password reset for your Poly AI workspace.\n\n"
+        f"Open this link within 30 minutes to choose a new password:\n{reset_url}\n\n"
+        "If you did not request this, you can safely ignore this email."
+    )
+    if resend_key:
+        try:
+            resp = requests.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                json={"from": from_addr, "to": [email], "subject": subject, "text": body_text},
+                timeout=8,
+            )
+            if 200 <= resp.status_code < 300:
+                return True, "resend"
+            logger.warning("Resend password reset email failed (HTTP %s)", resp.status_code)
+        except Exception as exc:
+            logger.warning("Resend delivery error: %s", exc)
+
+    smtp_host = os.getenv("SMTP_HOST", "").strip()
+    if smtp_host:
+        try:
+            smtp_port = int(os.getenv("SMTP_PORT", "587") or 587)
+            smtp_user = os.getenv("SMTP_USER", "").strip()
+            smtp_pass = os.getenv("SMTP_PASS", "").strip()
+            msg = EmailMessage()
+            msg["Subject"] = subject
+            msg["From"] = from_addr
+            msg["To"] = email
+            msg.set_content(body_text)
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as s:
+                    if smtp_user and smtp_pass:
+                        s.login(smtp_user, smtp_pass)
+                    s.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
+                    s.starttls()
+                    if smtp_user and smtp_pass:
+                        s.login(smtp_user, smtp_pass)
+                    s.send_message(msg)
+            return True, "smtp"
+        except Exception as exc:
+            logger.warning("SMTP delivery error: %s", exc)
+    return False, "none"
+
+
+@auth_bp.route("/auth/forgot-password", methods=["POST"])
+@security.limiter.limit("6 per 10 minutes")
+def forgot_password():
+    """Issue a single-use password reset email without leaking account existence."""
+    if not security.validate_csrf_token():
+        flash("Session expired or invalid CSRF token. Please try again.", "danger")
+        return redirect(url_for("auth.login", mode="forgot"))
+
+    email = (request.form.get("email") or "").strip().lower()
+    if not email or "@" not in email or len(email) > 254:
+        flash("Please enter a valid email address.", "danger")
+        return redirect(url_for("auth.login", mode="forgot"))
+
+    ip = security.get_client_ip()
+    token = generate_password_reset_token(email)
+    if token:
+        reset_url = url_for("auth.reset_password", token=token, _external=True)
+        sent, channel = _send_password_reset_email(email, reset_url)
+        security.log_security_audit(
+            "password_reset_requested",
+            actor=email,
+            detail=f"sent={sent} channel={channel} ip={ip}",
+        )
+        if not sent and not Config.PUBLIC_MODE and security.is_loopback_ip(request.remote_addr or ""):
+            logger.info("Local dev password reset link for %s: %s", email, reset_url)
+    else:
+        security.log_security_audit("password_reset_ignored", actor=email, detail=f"ip={ip}")
+
+    flash(
+        "If an active account exists for that email, password reset instructions have been sent (or logged on localhost when email delivery is unconfigured).",
+        "info",
+    )
+    return redirect(url_for("auth.login", mode="forgot"))
+
+
+@auth_bp.route("/auth/reset-password", methods=["GET", "POST"])
+@security.limiter.limit("12 per 10 minutes")
+def reset_password():
+    """Verify signed reset token and update user password."""
+    csrf_token = security.generate_csrf_token()
+    auth0_configured = _auth0_configured()
+    google_configured = _google_configured()
+    oauth_configured = auth0_configured or google_configured
+    email_reset_configured = bool(os.getenv("RESEND_API_KEY") or os.getenv("SMTP_HOST"))
+
+    if request.method == "GET":
+        token = (request.args.get("token") or "").strip()
+        ok, _email, err = verify_password_reset_token(token)
+        return render_template(
+            "login.html",
+            auth_mode="reset",
+            oauth_configured=oauth_configured,
+            auth0_configured=auth0_configured,
+            google_configured=google_configured,
+            auth0_domain=Config.AUTH0_DOMAIN,
+            has_allowed_emails=bool(Config.ALLOWED_EMAILS),
+            allowed_count=len(Config.ALLOWED_EMAILS),
+            pin_required=db.has_app_pin(),
+            email_reset_configured=email_reset_configured,
+            reset_token=token if ok else "",
+            reset_valid=ok,
+            reset_error="" if ok else err,
+            csrf_token=csrf_token,
+        )
+
+    if not security.validate_csrf_token():
+        flash("Session expired or invalid CSRF token. Please try again.", "danger")
+        return redirect(url_for("auth.login", mode="forgot"))
+
+    token = (request.form.get("token") or "").strip()
+    new_pw = request.form.get("new_password") or ""
+    confirm_pw = request.form.get("confirm_password") or ""
+
+    ok, email, err = verify_password_reset_token(token)
+    if not ok or not email:
+        flash(err or "Invalid or expired password reset link.", "danger")
+        return redirect(url_for("auth.login", mode="forgot"))
+
+    if len(new_pw) > 256:
+        flash("Password must be 256 characters or fewer.", "danger")
+        return redirect(url_for("auth.reset_password", token=token))
+
+    if new_pw != confirm_pw:
+        flash("Passwords do not match.", "danger")
+        return redirect(url_for("auth.reset_password", token=token))
+
+    saved, msg = db.reset_user_password_with_token(email, new_pw)
+    if not saved:
+        flash(msg, "danger")
+        return redirect(url_for("auth.reset_password", token=token))
+
+    ip = security.get_client_ip()
+    security.clear_failed_logins(ip)
+    security.clear_failed_logins(f"login_email:{email}")
+    security.log_security_audit("self_password_reset_complete", actor=email, detail=f"ip={ip}")
+    flash(msg, "success")
+    return redirect(url_for("auth.login"))

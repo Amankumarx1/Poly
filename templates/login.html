@@ -190,17 +190,71 @@
 
       <!-- Forgot Password View -->
       <div data-auth-view="forgot" class="poly-hidden">
-        <div class="poly-auth-local-box">
-          {% if auth0_configured %}
-          If you signed up with Google or Auth0, reset your credentials directly via Auth0 Universal Login or your Google account settings.
+        <form action="{{ url_for('auth.forgot_password') }}" method="POST" class="poly-auth-form">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+          <div class="form-group">
+            <label class="form-label" for="forgot-email">Account email</label>
+            <input type="email" id="forgot-email" name="email" class="form-input" placeholder="you@example.com" autocomplete="email" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block poly-btn-auth-submit">
+            Send reset link
+          </button>
+        </form>
+        <div class="poly-auth-local-box poly-mt-12">
+          {% if email_reset_configured %}
+          We will email you a single-use 30-minute link to reset your password.
+          {% elif auth0_configured %}
+          Email reset links require <code>RESEND_API_KEY</code> or SMTP env vars; Google / Auth0 users can also reset via Universal Login.
           {% else %}
-          For security on self-hosted instances, local account passwords are reset by the server administrator or directly via your Google account when Auth0 is enabled.
+          Configure <code>RESEND_API_KEY</code> or SMTP env vars to send reset emails (or inspect the localhost server log during local development).
           {% endif %}
         </div>
         {% if auth0_configured %}
-        <a href="{{ url_for('auth.auth0_login', sso='1') }}" class="btn btn-primary btn-block poly-btn-auth-submit">
+        <a href="{{ url_for('auth.auth0_login', sso='1') }}" class="btn btn-secondary btn-block poly-btn-auth-submit poly-mt-10">
           Open Auth0 Universal Login
         </a>
+        {% endif %}
+        <p class="poly-auth-switch-row">
+          <button type="button" class="poly-auth-link-btn" data-auth-switch="login">&larr; Back to sign in</button>
+        </p>
+      </div>
+
+      <!-- Reset Password View (Tokenized) -->
+      <div data-auth-view="reset" class="poly-hidden">
+        {% if reset_valid %}
+        <form action="{{ url_for('auth.reset_password') }}" method="POST" class="poly-auth-form">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="token" value="{{ reset_token }}">
+
+          <div class="form-group">
+            <label class="form-label" for="reset-new-password">New password</label>
+            <div class="poly-password-wrap">
+              <input type="password" id="reset-new-password" name="new_password" class="form-input" placeholder="At least 10 characters (upper/lower/digit)" autocomplete="new-password" minlength="10" required>
+              <button type="button" class="poly-password-toggle" data-toggle-password="reset-new-password" aria-label="Show password" aria-pressed="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reset-confirm-password">Confirm new password</label>
+            <input type="password" id="reset-confirm-password" name="confirm_password" class="form-input" placeholder="Re-enter your new password" autocomplete="new-password" minlength="10" required>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block poly-btn-auth-submit">
+            Update password
+          </button>
+        </form>
+        {% else %}
+        <div class="poly-auth-local-box">
+          {{ reset_error or 'This password reset link is invalid or has expired.' }}
+        </div>
+        <p class="poly-auth-switch-row">
+          <button type="button" class="poly-auth-link-btn" data-auth-switch="forgot">Request a new reset link</button>
+        </p>
         {% endif %}
         <p class="poly-auth-switch-row">
           <button type="button" class="poly-auth-link-btn" data-auth-switch="login">&larr; Back to sign in</button>
@@ -212,5 +266,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/auth.js') }}?v=poly1"></script>
+<script src="{{ url_for('static', filename='js/auth.js') }}?v=poly2"></script>
 {% endblock %}

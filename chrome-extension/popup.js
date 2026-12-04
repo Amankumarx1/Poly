@@ -214,7 +214,11 @@
     if (prov === 'claude') {
       payload.session_key = keyToSend;
       payload.cf_cookies = activeCfCookies;
-      payload.org_uuid = activeOrgUuid;
+      const liveUsage = await C.fetchLiveClaudeUsage(activeOrgUuid);
+      payload.org_uuid = (liveUsage && liveUsage.orgUuid) || activeOrgUuid;
+      if (liveUsage && liveUsage.five_hour) {
+        payload.live_window_usage = liveUsage.five_hour;
+      }
     } else {
       payload.api_key = keyToSend;
     }

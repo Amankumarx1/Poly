@@ -128,6 +128,44 @@
     return { sessionKey: sessionCookie, cfCookies, orgUuid };
   }
 
+  async function resolveClaudeOrgUuid(preferredOrg) {
+    if (preferredOrg) return preferredOrg;
+    try {
+      const res = await fetch('https://claude.ai/api/organizations', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (res.ok) {
+        const orgs = await res.json().catch(() => []);
+        if (Array.isArray(orgs) && orgs.length && orgs[0].uuid) {
+          return String(orgs[0].uuid);
+        }
+      }
+    } catch (_) {}
+    const sess = await collectClaudeSessionData();
+    return sess.orgUuid || '';
+  }
+
+  async function fetchLiveClaudeUsage(preferredOrg) {
+    try {
+      const orgUuid = await resolveClaudeOrgUuid(preferredOrg);
+      if (!orgUuid) return null;
+      const res = await fetch(`https://claude.ai/api/organizations/${orgUuid}/usage`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return { orgUuid };
+      const data = await res.json().catch(() => null);
+      if (!data || typeof data !== 'object') return { orgUuid };
+      const fiveHour = data.five_hour && typeof data.five_hour === 'object' ? data.five_hour : null;
+      return fiveHour ? { orgUuid, five_hour: { utilization: fiveHour.utilization, resets_at: fiveHour.resets_at } } : { orgUuid };
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function postExtensionRegister(appUrl, pairingToken, payload) {
     const cleanUrl = normalizeWorkspaceUrl(appUrl);
     if (!cleanUrl) {
@@ -171,6 +209,8 @@
     resolveWorkspaceUrl,
     checkWorkspaceHealth,
     collectClaudeSessionData,
+    resolveClaudeOrgUuid,
+    fetchLiveClaudeUsage,
     postExtensionRegister,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

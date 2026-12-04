@@ -805,6 +805,7 @@
       }
     } catch (err) {
       if (err && err.name === 'AbortError' && assistantBubble) {
+        flushAssistantBubbleText(assistantBubble);
         const tsEl = assistantBubble.querySelector('.message-timestamp');
         if (tsEl && tsEl.textContent === 'Streaming...') tsEl.textContent = 'Stopped';
         if (!accumulatedResponse) {
@@ -823,6 +824,7 @@
     }
 
     if (!sawTerminalEvent && assistantBubble) {
+      flushAssistantBubbleText(assistantBubble);
       if (!accumulatedResponse) {
         showErrorInAssistantBubble(assistantBubble, 'Connection closed before a response was received.');
       } else {
@@ -1100,6 +1102,7 @@
       }
 
       case 'metadata': {
+        flushAssistantBubbleText(bubble);
         bubble.setAttribute('data-id', event.message_id || '');
         const metaHeader = bubble.querySelector('.message-meta-header');
         if (metaHeader && bubble._startedAt) {
@@ -1124,10 +1127,12 @@
       }
 
       case 'error':
+        flushAssistantBubbleText(bubble);
         showErrorInAssistantBubble(bubble, event.message);
         break;
 
       case 'done': {
+        flushAssistantBubbleText(bubble);
         if (!options.keepStreamingFlag) {
           setStreamingState(false);
         }
@@ -1160,6 +1165,7 @@
       const finish = async (hadError, errMsg) => {
         if (settled) return;
         settled = true;
+        flushAssistantBubbleText(bubble);
         window.removeEventListener('message', onMsg);
         if (state.abortController && state.abortController.signal) {
           state.abortController.signal.removeEventListener('abort', onAbort);
@@ -1205,6 +1211,7 @@
       const onAbort = () => {
         if (settled) return;
         settled = true;
+        flushAssistantBubbleText(bubble);
         window.removeEventListener('message', onMsg);
         if (state.abortController && state.abortController.signal) {
           state.abortController.signal.removeEventListener('abort', onAbort);
@@ -1264,6 +1271,8 @@
             prompt: fallbackEvent.prompt || '',
             org_uuid: fallbackEvent.org_uuid || '',
             effort: fallbackEvent.effort || state.selectedEffort || 'medium',
+            conversation_id: fallbackEvent.conversation_id || state.conversationId || '',
+            attachments: Array.isArray(fallbackEvent.attachments) ? fallbackEvent.attachments : [],
           },
         },
         window.location.origin
@@ -1402,15 +1411,48 @@
     return mc.scrollHeight - mc.scrollTop - mc.clientHeight < 120;
   }
 
-  function updateAssistantBubbleText(bubble, rawText) {
+  function flushAssistantBubbleText(bubble) {
+    if (!bubble) return;
+    if (bubble._rafId) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(bubble._rafId);
+      }
+      bubble._rafId = 0;
+    }
+    if (bubble._pendingRaw == null) return;
+    const rawText = bubble._pendingRaw;
+    bubble._pendingRaw = null;
     const sticky = isNearBottom();
     const textEl = bubble.querySelector('.message-text');
-    textEl.setAttribute('data-raw', rawText);
-    textEl.innerHTML = renderMarkdown(rawText);
+    if (textEl) {
+      textEl.setAttribute('data-raw', rawText);
+      textEl.innerHTML = renderMarkdown(rawText);
+    }
     if (sticky) scrollToBottom();
   }
 
+  function updateAssistantBubbleText(bubble, rawText) {
+    if (!bubble) return;
+    bubble._pendingRaw = rawText;
+    if (bubble._rafId) return;
+    const schedule =
+      typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame
+        : (fn) => setTimeout(fn, 16);
+    bubble._rafId = schedule(() => {
+      bubble._rafId = 0;
+      flushAssistantBubbleText(bubble);
+    });
+  }
+
   function showErrorInAssistantBubble(bubble, errorMsg) {
+    if (bubble && bubble._rafId) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(bubble._rafId);
+      }
+      bubble._rafId = 0;
+    }
+    if (bubble) bubble._pendingRaw = null;
     const accBadge = bubble.querySelector('.badge-account');
     if (accBadge && accBadge.textContent === 'Routing...') accBadge.textContent = 'Error';
     const tsEl = bubble.querySelector('.message-timestamp');

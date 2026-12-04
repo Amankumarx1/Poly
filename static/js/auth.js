@@ -5,7 +5,7 @@
  */
 (function () {
   function setMode(mode) {
-    const valid = ['login', 'register', 'forgot'].includes(mode) ? mode : 'login';
+    const valid = ['login', 'register', 'forgot', 'reset'].includes(mode) ? mode : 'login';
     document.querySelectorAll('[data-auth-view]').forEach((el) => {
       el.classList.toggle('poly-hidden', el.getAttribute('data-auth-view') !== valid);
     });
@@ -15,23 +15,28 @@
       if (valid === 'register') {
         heading.textContent = 'Create local account';
         sub.textContent = 'Start your personal Poly AI workspace.';
+      } else if (valid === 'reset') {
+        heading.textContent = 'Choose new password';
+        sub.textContent = 'Set a strong password to regain access to your workspace.';
       } else if (valid === 'forgot') {
         heading.textContent = 'Reset password';
-        sub.textContent = 'Recover access via Google / Auth0 or workspace admin.';
+        sub.textContent = 'Enter your email for a single-use recovery link.';
       } else {
         heading.textContent = 'Welcome back';
         sub.textContent = 'Sign in to continue to your Poly workspace.';
       }
     }
-    try {
-      const url = new URL(window.location.href);
-      if (valid === 'login') {
-        url.searchParams.delete('mode');
-      } else {
-        url.searchParams.set('mode', valid);
-      }
-      window.history.replaceState({}, '', url.toString());
-    } catch (_) {}
+    if (valid !== 'reset') {
+      try {
+        const url = new URL(window.location.href);
+        if (valid === 'login') {
+          url.searchParams.delete('mode');
+        } else {
+          url.searchParams.set('mode', valid);
+        }
+        window.history.replaceState({}, '', url.toString());
+      } catch (_) {}
+    }
     const focusTarget = document.querySelector(`[data-auth-view="${valid}"] input:not([type="hidden"])`);
     if (focusTarget) setTimeout(() => focusTarget.focus(), 20);
   }

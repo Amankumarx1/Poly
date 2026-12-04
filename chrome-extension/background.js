@@ -7,6 +7,75 @@ importScripts('poly_ext_common.js');
 
 const C = globalThis.PolyExtCommon;
 let lastSyncedSignature = '';
+const memoryConvCache = new Map();
+
+async function getMappedClaudeConvUuid(polyConvId) {
+  if (!polyConvId) return '';
+  try {
+    if (chrome.storage && chrome.storage.session) {
+      const key = `poly_webconv_${polyConvId}`;
+      const res = await chrome.storage.session.get([key]);
+      if (res && res[key]) return String(res[key]);
+    }
+  } catch (_) {}
+  return memoryConvCache.get(polyConvId) || '';
+}
+
+async function setMappedClaudeConvUuid(polyConvId, webConvUuid) {
+  if (!polyConvId || !webConvUuid) return;
+  memoryConvCache.set(polyConvId, webConvUuid);
+  try {
+    if (chrome.storage && chrome.storage.session) {
+      await chrome.storage.session.set({ [`poly_webconv_${polyConvId}`]: webConvUuid });
+    }
+  } catch (_) {}
+}
+
+async function clearMappedClaudeConvUuid(polyConvId) {
+  if (!polyConvId) return;
+  memoryConvCache.delete(polyConvId);
+  try {
+    if (chrome.storage && chrome.storage.session) {
+      await chrome.storage.session.remove([`poly_webconv_${polyConvId}`]);
+    }
+  } catch (_) {}
+}
+
+function base64ToBlob(b64, contentType) {
+  const byteChars = atob(b64);
+  const bytes = new Uint8Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    bytes[i] = byteChars.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: contentType || 'application/octet-stream' });
+}
+
+async function uploadClaudeAttachments(orgUuid, attachments, signal) {
+  if (!Array.isArray(attachments) || !attachments.length) return [];
+  const uploaded = [];
+  for (const att of attachments.slice(0, 4)) {
+    if (!att || !att.data || !att.media_type) continue;
+    const mtype = String(att.media_type).toLowerCase();
+    if (!mtype.startsWith('image/') && mtype !== 'application/pdf') continue;
+    try {
+      const form = new FormData();
+      const fname = att.name || (mtype.startsWith('image/') ? 'image.png' : 'document.pdf');
+      form.append('file', base64ToBlob(att.data, mtype), fname);
+      const upRes = await fetch(`https://claude.ai/api/${orgUuid}/upload`, {
+        method: 'POST',
+        credentials: 'include',
+        signal,
+        body: form,
+      });
+      if (upRes.ok) {
+        const j = await upRes.json().catch(() => ({}));
+        const fid = j.file_uuid || j.uuid || j.id;
+        if (fid) uploaded.push(String(fid));
+      }
+    } catch (_) {}
+  }
+  return uploaded;
+}
 
 async function notifyOpenPolyTabs() {
   try {
@@ -36,32 +105,43 @@ async function syncClaudeSession(triggerSource) {
     if (!appUrl) return;
 
     const sess = await C.collectClaudeSessionData();
-    if (!sess.sessionKey) return;
+    if (!sess.sessionKey) return { ok: false, error: 'Not signed into claude.ai' };
 
     const sig = `${appUrl}|${sess.sessionKey}|${Object.keys(sess.cfCookies || {}).sort().join(',')}|${sess.orgUuid}`;
-    if (sig === lastSyncedSignature && triggerSource !== 'alarm') {
-      return;
+    if (sig === lastSyncedSignature && triggerSource !== 'alarm' && triggerSource !== 'paired' && triggerSource !== 'manual') {
+      return { ok: true, skipped: true };
     }
 
+    const liveUsage = await C.fetchLiveClaudeUsage(sess.orgUuid);
+    const resolvedOrg = (liveUsage && liveUsage.orgUuid) || sess.orgUuid;
+
     const profileLabel = (stored.poly_profile_label || '').trim() || 'Chrome Auto Profile';
-    const res = await C.postExtensionRegister(appUrl, pairingToken, {
+    const payload = {
       provider: 'claude',
       name: profileLabel,
       session_key: sess.sessionKey,
       cf_cookies: sess.cfCookies,
-      org_uuid: sess.orgUuid,
+      org_uuid: resolvedOrg,
       source: 'auto',
-    });
+    };
+    if (liveUsage && liveUsage.five_hour) {
+      payload.live_window_usage = liveUsage.five_hour;
+    }
+    const res = await C.postExtensionRegister(appUrl, pairingToken, payload);
 
     if (res.ok) {
       lastSyncedSignature = sig;
       console.log('[Poly Bridge] Auto-synced session:', res.data && res.data.name, 'trigger=', triggerSource);
       notifyOpenPolyTabs();
+      return { ok: true, data: res.data };
     } else if (res.status === 403) {
       console.warn('[Poly Bridge] Sync rejected (403): check pairing token.');
+      return { ok: false, error: (res.data && res.data.error) || 'Invalid pairing token' };
     }
+    return { ok: false, error: res.error || 'Sync failed' };
   } catch (err) {
     console.debug('[Poly Bridge] Auto-sync skipped:', err && err.message);
+    return { ok: false, error: (err && err.message) || 'Auto-sync skipped' };
   }
 }
 
@@ -102,7 +182,7 @@ function parseCleanClaudeError(rawText, status) {
 
 async function runChromeClaudeCompletion(port, payload, controller) {
   try {
-    const orgUuid = await resolveChromeClaudeOrgUuid(payload && payload.org_uuid);
+    const orgUuid = await C.resolveClaudeOrgUuid(payload && payload.org_uuid);
     if (!orgUuid) {
       port.postMessage({
         type: 'error',
@@ -111,33 +191,38 @@ async function runChromeClaudeCompletion(port, payload, controller) {
       return;
     }
 
-    const webConvUuid = crypto.randomUUID();
-    const createRes = await fetch(`https://claude.ai/api/organizations/${orgUuid}/chat_conversations`, {
-      method: 'POST',
-      credentials: 'include',
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Origin: 'https://claude.ai',
-        Referer: 'https://claude.ai/',
-      },
-      body: JSON.stringify({ uuid: webConvUuid, name: '' }),
-    });
-    if (!createRes.ok) {
-      const errTxt = await createRes.text().catch(() => '');
-      port.postMessage({ type: 'error', message: parseCleanClaudeError(errTxt, createRes.status) });
-      return;
+    const polyConvId = String((payload && payload.conversation_id) || '').trim();
+    let webConvUuid = await getMappedClaudeConvUuid(polyConvId);
+    if (!webConvUuid) {
+      webConvUuid = crypto.randomUUID();
+      const createRes = await fetch(`https://claude.ai/api/organizations/${orgUuid}/chat_conversations`, {
+        method: 'POST',
+        credentials: 'include',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Origin: 'https://claude.ai',
+          Referer: 'https://claude.ai/',
+        },
+        body: JSON.stringify({ uuid: webConvUuid, name: '' }),
+      });
+      if (!createRes.ok) {
+        const errTxt = await createRes.text().catch(() => '');
+        port.postMessage({ type: 'error', message: parseCleanClaudeError(errTxt, createRes.status) });
+        return;
+      }
+      if (polyConvId) await setMappedClaudeConvUuid(polyConvId, webConvUuid);
     }
 
+    const uploadedFileIds = await uploadClaudeAttachments(orgUuid, payload && payload.attachments, controller.signal);
     const effortMap = { low: 'low', medium: 'medium', high: 'high', extra: 'high', max: 'max' };
     let localTz = 'UTC';
     try {
       localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     } catch (_) {}
-    const compRes = await fetch(
-      `https://claude.ai/api/organizations/${orgUuid}/chat_conversations/${webConvUuid}/completion`,
-      {
+    const makeCompletionReq = (convUuid) =>
+      fetch(`https://claude.ai/api/organizations/${orgUuid}/chat_conversations/${convUuid}/completion`, {
         method: 'POST',
         credentials: 'include',
         signal: controller.signal,
@@ -145,7 +230,7 @@ async function runChromeClaudeCompletion(port, payload, controller) {
           Accept: 'application/json, text/event-stream',
           'Content-Type': 'application/json',
           Origin: 'https://claude.ai',
-          Referer: `https://claude.ai/chat/${webConvUuid}`,
+          Referer: `https://claude.ai/chat/${convUuid}`,
           'anthropic-client-platform': 'web_claude_ai',
         },
         body: JSON.stringify({
@@ -154,10 +239,26 @@ async function runChromeClaudeCompletion(port, payload, controller) {
           effort: effortMap[String((payload && payload.effort) || 'medium').toLowerCase()] || 'medium',
           timezone: localTz,
           attachments: [],
-          files: [],
+          files: uploadedFileIds,
         }),
+      });
+
+    let compRes = await makeCompletionReq(webConvUuid);
+    if (compRes.status === 404 && polyConvId) {
+      await clearMappedClaudeConvUuid(polyConvId);
+      webConvUuid = crypto.randomUUID();
+      const recreateRes = await fetch(`https://claude.ai/api/organizations/${orgUuid}/chat_conversations`, {
+        method: 'POST',
+        credentials: 'include',
+        signal: controller.signal,
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uuid: webConvUuid, name: '' }),
+      });
+      if (recreateRes.ok) {
+        await setMappedClaudeConvUuid(polyConvId, webConvUuid);
+        compRes = await makeCompletionReq(webConvUuid);
       }
-    );
+    }
 
     if (!compRes.ok || !compRes.body) {
       const errTxt = await compRes.text().catch(() => '');
@@ -230,10 +331,38 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === 'POLY_MANUAL_SYNC_DONE') {
     notifyOpenPolyTabs();
+    return false;
   }
+  if (msg && msg.type === 'POLY_PAIR_EXTENSION') {
+    (async () => {
+      try {
+        const cleanTok = String(msg.token || '').trim();
+        const cleanUrl = C.normalizeWorkspaceUrl(msg.appUrl || '');
+        if (!cleanTok) {
+          sendResponse({ ok: false, message: 'Missing pairing token.' });
+          return;
+        }
+        const updateObj = { poly_pairing_token: cleanTok };
+        if (cleanUrl) updateObj.poly_app_url = cleanUrl;
+        if (msg.label) updateObj.poly_profile_label = String(msg.label).trim();
+        await chrome.storage.local.set(updateObj);
+        const syncRes = await syncClaudeSession('paired');
+        if (syncRes && syncRes.ok) {
+          const syncedName = syncRes.data && syncRes.data.name ? ` (${syncRes.data.name})` : '';
+          sendResponse({ ok: true, message: `Extension paired & Claude profile synced${syncedName}!` });
+        } else {
+          sendResponse({ ok: true, message: 'Extension paired! Sign into claude.ai anytime to auto-sync.' });
+        }
+      } catch (err) {
+        sendResponse({ ok: false, message: (err && err.message) || 'Pairing failed.' });
+      }
+    })();
+    return true;
+  }
+  return false;
 });
 
 chrome.runtime.onStartup.addListener(() => {

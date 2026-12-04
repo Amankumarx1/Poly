@@ -1468,7 +1468,16 @@ class ClaudeClientManager:
                     "Please verify your Chrome profile sessions or wait a moment and retry."
                 )
             if (saw_cloudflare_block or saw_auth_error) and last_web_relay_info and not compare_group_id:
-                yield f"data: {json.dumps({'type': 'extension_claude_fallback', 'provider': 'claude', 'model': last_web_relay_info['model'], 'prompt': last_web_relay_info['prompt'], 'org_uuid': last_web_relay_info['org_uuid'], 'effort': last_web_relay_info['effort'], 'account_id': last_web_relay_info['account_id'], 'account_name': last_web_relay_info['account_name'], 'route_reason': route_reason, 'optimized_prompt': optimized_prompt, 'fallback_message': err_msg})}\n\n"
+                relay_attachments = [
+                    {
+                        "name": str(a.get("name") or "file"),
+                        "type": str(a.get("type") or "application/octet-stream"),
+                        "data": str(a.get("data") or ""),
+                    }
+                    for a in (attachments or [])[:4]
+                    if isinstance(a, dict) and 0 < len(str(a.get("data") or "")) <= 4_000_000
+                ]
+                yield f"data: {json.dumps({'type': 'extension_claude_fallback', 'provider': 'claude', 'model': last_web_relay_info['model'], 'prompt': last_web_relay_info['prompt'], 'org_uuid': last_web_relay_info['org_uuid'], 'effort': last_web_relay_info['effort'], 'account_id': last_web_relay_info['account_id'], 'account_name': last_web_relay_info['account_name'], 'conversation_id': conversation_id or '', 'attachments': relay_attachments, 'route_reason': route_reason, 'optimized_prompt': optimized_prompt, 'fallback_message': err_msg})}\n\n"
                 return
             yield f"data: {json.dumps({'type': 'error', 'message': security.redact_secrets(err_msg)})}\n\n"
 

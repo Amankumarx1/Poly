@@ -885,69 +885,110 @@ def _format_duration_compact(secs: int) -> str:
 
 
 def list_accounts(owner_email: Optional[str] = None, include_shared: bool = True) -> List[Dict[str, Any]]:
-    """List configured AI accounts (optionally scoped to owner_email + shared pool) with 5h rolling stats."""
+    """List configured AI accounts (optionally scoped to owner_email + shared pool) with batched 5h rolling stats."""
     conn = get_db_connection()
     try:
+        if is_postgres():
+            ex_cols = (
+                "CAST(EXTRACT(EPOCH FROM (exhausted_until - NOW())) AS INTEGER) AS ex_secs_left, "
+                "CAST(EXTRACT(EPOCH FROM exhausted_until) AS BIGINT) AS ex_reset_epoch"
+            )
+        else:
+            ex_cols = (
+                "CAST((julianday(exhausted_until) - julianday(CURRENT_TIMESTAMP)) * 86400 AS INTEGER) AS ex_secs_left, "
+                "CAST(strftime('%s', exhausted_until) AS INTEGER) AS ex_reset_epoch"
+            )
+
         clean_owner = (owner_email or "").strip().lower()
         if owner_email is not None:
             if include_shared:
                 accounts = conn.execute(
-                    """SELECT * FROM claude_accounts
+                    f"""SELECT *, {ex_cols} FROM claude_accounts
                        WHERE (LOWER(COALESCE(owner_email, '')) = ? OR COALESCE(owner_email, '') = '')
                        ORDER BY (LOWER(COALESCE(owner_email, '')) = ?) DESC, created_at ASC""",
                     (clean_owner, clean_owner),
                 ).fetchall()
             else:
                 accounts = conn.execute(
-                    """SELECT * FROM claude_accounts
+                    f"""SELECT *, {ex_cols} FROM claude_accounts
                        WHERE LOWER(COALESCE(owner_email, '')) = ?
                        ORDER BY created_at ASC""",
                     (clean_owner,),
                 ).fetchall()
         else:
-            accounts = conn.execute("SELECT * FROM claude_accounts ORDER BY created_at ASC").fetchall()
+            accounts = conn.execute(f"SELECT *, {ex_cols} FROM claude_accounts ORDER BY created_at ASC").fetchall()
 
+        if not accounts:
+            return []
+
+        acc_ids = [a["id"] for a in accounts]
+        in_placeholders = ", ".join(["?"] * len(acc_ids))
+        in_params = tuple(acc_ids)
         month_clause = _sql_now_month_match("created_at")
         win_ago_expr = _sql_ago("-5 hours", "5 hours")
-        if is_postgres():
-            first_row_sql = f"""SELECT
-                     MIN(created_at) as first_ts,
-                     CAST(EXTRACT(EPOCH FROM MIN(created_at)) AS BIGINT) as start_epoch,
-                     CAST(EXTRACT(EPOCH FROM (MIN(created_at) + INTERVAL '5 hours')) AS BIGINT) as reset_epoch
-                   FROM token_usage
-                   WHERE account_id = ? AND created_at >= {win_ago_expr}"""
-            ex_row_sql = """SELECT
-                         CAST(EXTRACT(EPOCH FROM (exhausted_until - NOW())) AS INTEGER) as secs_left,
-                         CAST(EXTRACT(EPOCH FROM exhausted_until) AS BIGINT) as reset_epoch
-                       FROM claude_accounts WHERE id = ?"""
-        else:
-            first_row_sql = f"""SELECT
-                     MIN(created_at) as first_ts,
-                     CAST(strftime('%s', MIN(created_at)) AS INTEGER) as start_epoch,
-                     CAST(strftime('%s', datetime(MIN(created_at), '+5 hours')) AS INTEGER) as reset_epoch
-                   FROM token_usage
-                   WHERE account_id = ? AND created_at >= {win_ago_expr}"""
-            ex_row_sql = """SELECT
-                         CAST((julianday(exhausted_until) - julianday(CURRENT_TIMESTAMP)) * 86400 AS INTEGER) as secs_left,
-                         CAST(strftime('%s', exhausted_until) AS INTEGER) as reset_epoch
-                       FROM claude_accounts WHERE id = ?"""
 
+        spend_by_acc: Dict[str, float] = {}
+        for r in conn.execute(
+            f"""SELECT account_id, COALESCE(SUM(estimated_cost), 0.0) AS spend
+               FROM token_usage
+               WHERE account_id IN ({in_placeholders}) AND {month_clause}
+               GROUP BY account_id""",
+            in_params,
+        ).fetchall():
+            spend_by_acc[r["account_id"]] = float(r["spend"] or 0.0)
+
+        models_by_acc: Dict[str, List[Dict[str, Any]]] = {}
+        for r in conn.execute(
+            f"""SELECT
+                 account_id,
+                 model,
+                 COUNT(*) AS requests,
+                 COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                 COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                 COALESCE(SUM(cache_creation_input_tokens), 0) AS cache_write_tokens,
+                 COALESCE(SUM(cache_read_input_tokens), 0) AS cache_read_tokens,
+                 COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens
+               FROM token_usage
+               WHERE account_id IN ({in_placeholders}) AND created_at >= {win_ago_expr}
+               GROUP BY account_id, model
+               ORDER BY total_tokens DESC, requests DESC""",
+            in_params,
+        ).fetchall():
+            d = dict(r)
+            aid = d.pop("account_id")
+            models_by_acc.setdefault(aid, []).append(d)
+
+        if is_postgres():
+            first_batch_sql = f"""SELECT
+                     account_id,
+                     MIN(created_at) AS first_ts,
+                     CAST(EXTRACT(EPOCH FROM MIN(created_at)) AS BIGINT) AS start_epoch,
+                     CAST(EXTRACT(EPOCH FROM (MIN(created_at) + INTERVAL '5 hours')) AS BIGINT) AS reset_epoch
+                   FROM token_usage
+                   WHERE account_id IN ({in_placeholders}) AND created_at >= {win_ago_expr}
+                   GROUP BY account_id"""
+        else:
+            first_batch_sql = f"""SELECT
+                     account_id,
+                     MIN(created_at) AS first_ts,
+                     CAST(strftime('%s', MIN(created_at)) AS INTEGER) AS start_epoch,
+                     CAST(strftime('%s', datetime(MIN(created_at), '+5 hours')) AS INTEGER) AS reset_epoch
+                   FROM token_usage
+                   WHERE account_id IN ({in_placeholders}) AND created_at >= {win_ago_expr}
+                   GROUP BY account_id"""
+
+        first_by_acc: Dict[str, Any] = {}
+        for r in conn.execute(first_batch_sql, in_params).fetchall():
+            first_by_acc[r["account_id"]] = r
+
+        now_epoch = int(datetime.now(timezone.utc).timestamp())
         result = []
         for a in accounts:
             acc_id = a["id"]
-            # Current month spend for this account
-            row = conn.execute(
-                f"""SELECT COALESCE(SUM(estimated_cost), 0.0) as spend
-                   FROM token_usage
-                   WHERE account_id = ? AND {month_clause}""",
-                (acc_id,)
-            ).fetchone()
-            current_spend = float(row["spend"]) if row else 0.0
+            current_spend = spend_by_acc.get(acc_id, 0.0)
             budget = float(a["monthly_budget"])
             spend_pct = (current_spend / budget * 100) if budget > 0 else 0.0
 
-            # 5-hour rolling session token stats grouped by model (local DB + synced live claude.ai window)
-            now_epoch = int(datetime.now(timezone.utc).timestamp())
             live_snap: Dict[str, Any] = {}
             raw_live = a["live_window_json"] if "live_window_json" in a.keys() else ""
             if raw_live:
@@ -958,27 +999,10 @@ def list_accounts(owner_email: Optional[str] = None, include_shared: bool = True
                 except Exception:
                     live_snap = {}
 
-            win_model_rows = conn.execute(
-                f"""SELECT
-                     model,
-                     COUNT(*) as requests,
-                     COALESCE(SUM(input_tokens), 0) as input_tokens,
-                     COALESCE(SUM(output_tokens), 0) as output_tokens,
-                     COALESCE(SUM(cache_creation_input_tokens), 0) as cache_write_tokens,
-                     COALESCE(SUM(cache_read_input_tokens), 0) as cache_read_tokens,
-                     COALESCE(SUM(input_tokens + output_tokens), 0) as total_tokens
-                   FROM token_usage
-                   WHERE account_id = ? AND created_at >= {win_ago_expr}
-                   GROUP BY model
-                   ORDER BY total_tokens DESC, requests DESC""",
-                (acc_id,)
-            ).fetchall()
-
             # Merge local Poly token_usage with live claude.ai 5h activity without double counting
             merged_models: Dict[str, Dict[str, Any]] = {}
-            for r in win_model_rows:
-                d = dict(r)
-                merged_models[d["model"]] = d
+            for d in models_by_acc.get(acc_id, []):
+                merged_models[d["model"]] = dict(d)
             for lm in (live_snap.get("models") or []):
                 mname = lm.get("model")
                 if not mname:
@@ -1013,23 +1037,22 @@ def list_accounts(owner_email: Optional[str] = None, include_shared: bool = True
             win_requests = sum(int(m["requests"] or 0) for m in window_models)
             win_total_tokens = win_input + win_output
 
-            # 5-hour window timer: prefer upstream exhausted_until -> live claude.ai clock -> local earliest call + 5h
-            first_row = conn.execute(first_row_sql, (acc_id,)).fetchone()
-
-            # Check if account is in quota exhaustion period
+            first_row = first_by_acc.get(acc_id)
             exhausted_until = a["exhausted_until"] if "exhausted_until" in a.keys() else None
-            is_exhausted, exhausted_remaining = _format_exhausted_remaining(conn, acc_id, exhausted_until)
-
-            window_refresh_secs = 0
-            window_reset_epoch = 0
-            window_start_epoch = 0
-            if is_exhausted and exhausted_until:
-                ex_row = conn.execute(ex_row_sql, (acc_id,)).fetchone()
-                window_refresh_secs = max(0, int(ex_row["secs_left"] or 0)) if ex_row else 0
-                window_reset_epoch = int(ex_row["reset_epoch"] or 0) if ex_row else 0
+            ex_secs_raw = int(a["ex_secs_left"] or 0) if (exhausted_until and a["ex_secs_left"] is not None) else 0
+            if exhausted_until and ex_secs_raw > 0:
+                is_exhausted = True
+                exhausted_remaining = _format_duration_compact(ex_secs_raw)
+                window_refresh_secs = ex_secs_raw
+                window_reset_epoch = int(a["ex_reset_epoch"] or 0)
                 window_start_epoch = max(0, window_reset_epoch - 18000) if window_reset_epoch else 0
                 window_refresh_text = exhausted_remaining
             else:
+                is_exhausted = False
+                exhausted_remaining = ""
+                window_refresh_secs = 0
+                window_reset_epoch = 0
+                window_start_epoch = 0
                 candidates: List[Tuple[int, int]] = []
                 if live_snap and int(live_snap.get("reset_epoch") or 0) > now_epoch:
                     l_reset = int(live_snap["reset_epoch"])
@@ -1038,7 +1061,6 @@ def list_accounts(owner_email: Optional[str] = None, include_shared: bool = True
                 if first_row and first_row["first_ts"] and int(first_row["reset_epoch"] or 0) > now_epoch:
                     candidates.append((int(first_row["start_epoch"] or 0), int(first_row["reset_epoch"])))
                 if candidates:
-                    # Pick earliest active 5h session start (authoritative window anchor)
                     best_start, best_reset = min(candidates, key=lambda pair: pair[1])
                     window_start_epoch = best_start
                     window_reset_epoch = best_reset
@@ -1091,6 +1113,7 @@ def list_accounts(owner_email: Optional[str] = None, include_shared: bool = True
                 "window_refresh_text": window_refresh_text,
                 "window_elapsed_pct": window_elapsed_pct,
                 "window_utilization": window_utilization,
+                "live_window": live_snap,
                 "live_window_synced_at": a["live_window_synced_at"] if "live_window_synced_at" in a.keys() else None,
                 "status": status,
                 "is_exhausted": is_exhausted,
@@ -1578,294 +1601,6 @@ def verify_app_pin(pin: str) -> bool:
     if ok:
         set_app_pin((pin or "").strip())
     return ok
-
-
-# ==========================================
-# Local Email & Password User Accounts
-# ==========================================
-
-_DUMMY_SCRYPT_SALT = b"poly-dummy-salt!"
-_COMMON_PASSWORDS = {
-    "password123", "qwertyuiop", "admin12345", "polyworkspace",
-    "1234567890", "0987654321", "letmein1234", "welcome123",
-}
-
-
-def validate_password_strength(password: str) -> Tuple[bool, str]:
-    """Enforce strong password rules (10-256 chars, 4+ distinct, non-sequential/common)."""
-    raw = str(password or "")
-    if len(raw) > 256:
-        return False, "Password must not exceed 256 characters."
-    lower = raw.strip().lower()
-    weak_seq = (
-        "01234567890123456789" in lower
-        or (len(lower) >= 6 and lower in "98765432109876543210")
-        or (len(lower) >= 6 and lower in "abcdefghijklmnopqrstuvwxyz")
-    )
-    if len(raw) < 10 or len(set(raw)) < 4 or weak_seq or lower in _COMMON_PASSWORDS:
-        return False, "Password must be at least 10 characters with 4+ distinct characters and not sequential/common."
-    return True, ""
-
-
-def _hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    digest = _derive_scrypt(password.encode("utf-8"), salt, n=16384)
-    return f"scrypt${salt.hex()}${digest.hex()}"
-
-
-def _verify_password_hash(password: str, stored_hash: str) -> bool:
-    if not stored_hash or not stored_hash.startswith("scrypt$"):
-        return False
-    parts = stored_hash.split("$")
-    if len(parts) != 3:
-        return False
-    try:
-        salt = bytes.fromhex(parts[1])
-        expected = bytes.fromhex(parts[2])
-        cand = _derive_scrypt(password.encode("utf-8"), salt, n=16384)
-        return hmac.compare_digest(cand, expected)
-    except Exception:
-        return False
-
-
-def get_local_user_by_email(email: str) -> Optional[Dict[str, Any]]:
-    clean_email = (email or "").strip().lower()
-    if not clean_email:
-        return None
-    conn = get_db_connection()
-    try:
-        row = conn.execute(
-            "SELECT id, email, name, role, is_active, created_at, last_login_at FROM users WHERE email = ?",
-            (clean_email,),
-        ).fetchone()
-        return dict(row) if row else None
-    finally:
-        conn.close()
-
-
-def create_local_user(email: str, password: str, name: str = "", role: str = "user") -> Dict[str, Any]:
-    """Create a salted scrypt local account; raises ValueError on invalid input or conflict."""
-    clean_email = (email or "").strip().lower()
-    if not clean_email or "@" not in clean_email or len(clean_email) > 254:
-        raise ValueError("Please enter a valid email address.")
-    ok_pw, pw_err = validate_password_strength(password)
-    if not ok_pw:
-        raise ValueError(pw_err)
-    clean_name = (name or "").strip()[:80] or clean_email.split("@", 1)[0]
-    pw_hash = _hash_password(password)
-    uid = str(uuid.uuid4())
-    final_role = "admin" if Config.is_admin_email(clean_email) else (role if role in ("user", "admin") else "user")
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute(
-                """INSERT INTO users (id, email, name, password_hash, role, auth_provider, email_verified, is_active, created_at, updated_at, last_login_at)
-                   VALUES (?, ?, ?, ?, ?, 'local', 0, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)""",
-                (uid, clean_email, clean_name, pw_hash, final_role),
-            )
-    except (sqlite3.IntegrityError, PG_INTEGRITY_ERROR) as exc:
-        raise ValueError("Unable to create account with that email address.") from exc
-    finally:
-        conn.close()
-    return {"id": uid, "email": clean_email, "name": clean_name, "role": final_role}
-
-
-def verify_local_user(email: str, password: str) -> Optional[Dict[str, Any]]:
-    """Verify email + password with bounded scrypt work on missing/OAuth-only accounts."""
-    clean_email = (email or "").strip().lower()
-    raw_pw = str(password or "")
-    if len(raw_pw) > 256:
-        return None
-    conn = get_db_connection()
-    try:
-        row = conn.execute(
-            "SELECT id, email, name, password_hash, role, auth_provider, is_active FROM users WHERE email = ?",
-            (clean_email,),
-        ).fetchone()
-        if not row or not row["password_hash"]:
-            try:
-                _derive_scrypt(raw_pw.encode("utf-8"), _DUMMY_SCRYPT_SALT, n=16384)
-            except Exception:
-                pass
-            return None
-        if not row["is_active"] or not _verify_password_hash(raw_pw, row["password_hash"]):
-            return None
-        with conn:
-            conn.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],))
-        return {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"]}
-    finally:
-        conn.close()
-
-
-def upsert_user_account(
-    email: str,
-    name: str = "",
-    picture: str = "",
-    auth_provider: str = "google",
-    email_verified: bool = True,
-) -> Optional[Dict[str, Any]]:
-    """
-    Create or update a user record on OAuth / workspace login.
-    Returns None if the existing user account has been deactivated by an admin.
-    """
-    clean_email = (email or "").strip().lower()
-    if not clean_email or "@" not in clean_email:
-        return None
-    clean_name = (name or "").strip()[:80] or clean_email.split("@", 1)[0]
-    clean_pic = (picture or "").strip()[:512]
-    clean_prov = (auth_provider or "google").strip().lower()[:32]
-    is_admin = Config.is_admin_email(clean_email)
-
-    conn = get_db_connection()
-    try:
-        existing = conn.execute(
-            "SELECT id, email, name, role, auth_provider, is_active FROM users WHERE email = ?",
-            (clean_email,),
-        ).fetchone()
-        if existing:
-            if not existing["is_active"]:
-                return None
-            next_role = "admin" if is_admin else (existing["role"] or "user")
-            with conn:
-                conn.execute(
-                    """UPDATE users
-                       SET name = ?, picture = COALESCE(NULLIF(?, ''), picture),
-                           email_verified = CASE WHEN ? = 1 THEN 1 ELSE email_verified END,
-                           role = ?, auth_provider = CASE WHEN COALESCE(auth_provider, '') IN ('', 'dev') THEN ? ELSE auth_provider END,
-                           last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-                       WHERE id = ?""",
-                    (clean_name, clean_pic, 1 if email_verified else 0, next_role, clean_prov, existing["id"]),
-                )
-            return {"id": existing["id"], "email": clean_email, "name": clean_name, "role": next_role, "auth_provider": existing["auth_provider"] or clean_prov}
-
-        uid = str(uuid.uuid4())
-        role = "admin" if is_admin else "user"
-        with conn:
-            conn.execute(
-                """INSERT INTO users (id, email, name, password_hash, role, auth_provider, picture, email_verified, is_active, created_at, updated_at, last_login_at)
-                   VALUES (?, ?, ?, '', ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)""",
-                (uid, clean_email, clean_name, role, clean_prov, clean_pic, 1 if email_verified else 0),
-            )
-        return {"id": uid, "email": clean_email, "name": clean_name, "role": role, "auth_provider": clean_prov}
-    finally:
-        conn.close()
-
-
-def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
-    """Fetch public user profile/status from users table (never returns password_hash)."""
-    clean_email = (email or "").strip().lower()
-    if not clean_email:
-        return None
-    conn = get_db_connection()
-    try:
-        row = conn.execute(
-            """SELECT id, email, name, role, auth_provider, picture, email_verified, is_active,
-                      (CASE WHEN COALESCE(password_hash, '') <> '' THEN 1 ELSE 0 END) AS has_password,
-                      created_at, updated_at, last_login_at
-               FROM users WHERE email = ?""",
-            (clean_email,),
-        ).fetchone()
-        return dict(row) if row else None
-    finally:
-        conn.close()
-
-
-def list_users(limit: int = 200) -> List[Dict[str, Any]]:
-    """Return registered users and per-user resource counts for Admin User Directory."""
-    conn = get_db_connection()
-    try:
-        rows = conn.execute(
-            """SELECT u.id, u.email, u.name, u.role, u.auth_provider, u.email_verified, u.is_active,
-                      u.created_at, u.last_login_at,
-                      (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.user_email) = LOWER(u.email)) AS conversation_count,
-                      (SELECT COUNT(*) FROM claude_accounts a WHERE LOWER(a.owner_email) = LOWER(u.email)) AS account_count
-               FROM users u
-               ORDER BY COALESCE(u.last_login_at, u.created_at) DESC
-               LIMIT ?""",
-            (max(1, min(int(limit), 500)),),
-        ).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
-
-
-def count_users() -> int:
-    conn = get_db_connection()
-    try:
-        row = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()
-        return int(row["c"]) if row else 0
-    finally:
-        conn.close()
-
-
-def set_user_active(user_id: str, is_active: bool, acting_email: str = "") -> Tuple[bool, Optional[str]]:
-    """Enable or suspend a user in the database and immediately revoke active cookies if suspended."""
-    conn = get_db_connection()
-    try:
-        row = conn.execute("SELECT id, email, role, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
-        if not row:
-            return False, "User not found."
-        target_email = (row["email"] or "").strip().lower()
-        if not is_active and acting_email and target_email == acting_email.strip().lower():
-            return False, "Cannot deactivate your own signed-in administrator account."
-        with conn:
-            conn.execute(
-                "UPDATE users SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (1 if is_active else 0, user_id),
-            )
-    finally:
-        conn.close()
-    if not is_active:
-        bump_user_session_epoch(target_email)
-    return True, None
-
-
-def change_user_password(email: str, current_password: str, new_password: str) -> Tuple[bool, str]:
-    """Update or set a local password for a signed-in user and revoke older sessions."""
-    clean_email = (email or "").strip().lower()
-    ok_pw, pw_err = validate_password_strength(new_password)
-    if not ok_pw:
-        return False, pw_err
-    conn = get_db_connection()
-    try:
-        row = conn.execute("SELECT id, email, password_hash FROM users WHERE email = ?", (clean_email,)).fetchone()
-        if not row:
-            return False, "User record not found in database."
-        if row["password_hash"] and not _verify_password_hash(str(current_password or ""), row["password_hash"]):
-            return False, "Current password is incorrect."
-        new_hash = _hash_password(new_password)
-        with conn:
-            conn.execute(
-                "UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (new_hash, row["id"]),
-            )
-    finally:
-        conn.close()
-    bump_user_session_epoch(clean_email)
-    return True, "Password updated. Other sessions have been signed out."
-
-
-def admin_reset_user_password(user_id: str, new_password: str) -> Tuple[bool, str]:
-    """Admin-initiated password reset with session epoch invalidation."""
-    ok_pw, pw_err = validate_password_strength(new_password)
-    if not ok_pw:
-        return False, pw_err
-    new_hash = _hash_password(new_password)
-    conn = get_db_connection()
-    try:
-        row = conn.execute("SELECT id, email FROM users WHERE id = ?", (user_id,)).fetchone()
-        if not row:
-            return False, "User not found."
-        target_email = (row["email"] or "").strip().lower()
-        with conn:
-            conn.execute(
-                "UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (new_hash, user_id),
-            )
-    finally:
-        conn.close()
-    bump_user_session_epoch(target_email)
-    return True, f"Password updated for {target_email}."
 
 
 # ==========================================
@@ -2557,362 +2292,6 @@ def optimize_database() -> Dict[str, Any]:
 
 
 # ==========================================
-# Projects Operations
-# ==========================================
-
-def list_projects(user_email: str) -> List[Dict[str, Any]]:
-    """Return user's projects along with conversation & knowledge document counts."""
-    conn = get_db_connection()
-    try:
-        rows = conn.execute(
-            """SELECT p.*,
-                 (SELECT COUNT(*) FROM conversations c WHERE c.project_id = p.id AND c.user_email = p.user_email) AS chat_count,
-                 (SELECT COUNT(*) FROM knowledge_docs k WHERE k.project_id = p.id AND k.user_email = p.user_email) AS doc_count
-               FROM projects p
-               WHERE p.user_email = ?
-               ORDER BY p.updated_at DESC""",
-            (user_email,),
-        ).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
-
-
-def get_project(project_id: str, user_email: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    if not project_id:
-        return None
-    conn = get_db_connection()
-    try:
-        if user_email:
-            row = conn.execute("SELECT * FROM projects WHERE id = ? AND user_email = ?", (project_id, user_email)).fetchone()
-        else:
-            row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-        return dict(row) if row else None
-    finally:
-        conn.close()
-
-
-def create_project(user_email: str, name: str, description: str = "", system_prompt: str = "") -> str:
-    pid = str(uuid.uuid4())
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute(
-                """INSERT INTO projects (id, user_email, name, description, system_prompt, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)""",
-                (pid, user_email, name.strip(), description.strip(), system_prompt.strip()),
-            )
-        return pid
-    finally:
-        conn.close()
-
-
-def update_project(project_id: str, user_email: str, name: Optional[str] = None, description: Optional[str] = None, system_prompt: Optional[str] = None) -> bool:
-    conn = get_db_connection()
-    try:
-        fields, vals = [], []
-        if name is not None:
-            fields.append("name = ?"); vals.append(name.strip())
-        if description is not None:
-            fields.append("description = ?"); vals.append(description.strip())
-        if system_prompt is not None:
-            fields.append("system_prompt = ?"); vals.append(system_prompt.strip())
-        if not fields:
-            return False
-        fields.append("updated_at = CURRENT_TIMESTAMP")
-        vals.extend([project_id, user_email])
-        with conn:
-            cur = conn.execute(f"UPDATE projects SET {', '.join(fields)} WHERE id = ? AND user_email = ?", tuple(vals))
-            return cur.rowcount > 0
-    finally:
-        conn.close()
-
-
-def delete_project(project_id: str, user_email: str) -> bool:
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute("UPDATE conversations SET project_id = '' WHERE project_id = ? AND user_email = ?", (project_id, user_email))
-            conn.execute("UPDATE knowledge_docs SET project_id = '' WHERE project_id = ? AND user_email = ?", (project_id, user_email))
-            cur = conn.execute("DELETE FROM projects WHERE id = ? AND user_email = ?", (project_id, user_email))
-            return cur.rowcount > 0
-    finally:
-        conn.close()
-
-
-# ==========================================
-# Knowledge & Files Indexing Operations
-# ==========================================
-
-def _chunk_text(text: str, chunk_size: int = 1200, overlap: int = 150) -> List[str]:
-    clean = (text or "").strip()
-    if not clean:
-        return []
-    chunks = []
-    pos = 0
-    step = max(200, chunk_size - overlap)
-    while pos < len(clean) and len(chunks) < 250:
-        piece = clean[pos : pos + chunk_size].strip()
-        if piece:
-            chunks.append(piece)
-        pos += step
-    return chunks
-
-
-def add_knowledge_doc(
-    user_email: str,
-    title: str,
-    filename: str,
-    content_text: str,
-    media_type: str = "text/plain",
-    project_id: str = "",
-) -> str:
-    doc_id = str(uuid.uuid4())
-    chunks = _chunk_text(content_text)
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute(
-                """INSERT INTO knowledge_docs (id, user_email, project_id, title, filename, media_type, char_count, chunk_count, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)""",
-                (doc_id, user_email, project_id or "", title.strip(), filename.strip(), media_type, len(content_text), len(chunks)),
-            )
-            pg_mode = is_postgres()
-            for idx, piece in enumerate(chunks):
-                chunk_id = str(uuid.uuid4())
-                conn.execute(
-                    """INSERT INTO knowledge_chunks (id, doc_id, project_id, chunk_index, content)
-                       VALUES (?, ?, ?, ?, ?)""",
-                    (chunk_id, doc_id, project_id or "", idx, piece),
-                )
-                if not pg_mode:
-                    conn.execute(
-                        """INSERT INTO knowledge_chunks_fts (chunk_id, doc_id, user_email, project_id, title, content)
-                           VALUES (?, ?, ?, ?, ?, ?)""",
-                        (chunk_id, doc_id, user_email, project_id or "", title.strip(), piece),
-                    )
-        return doc_id
-    finally:
-        conn.close()
-
-
-def list_knowledge_docs(user_email: str, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    conn = get_db_connection()
-    try:
-        if project_id:
-            rows = conn.execute(
-                """SELECT k.*, COALESCE(p.name, '') AS project_name
-                   FROM knowledge_docs k
-                   LEFT JOIN projects p ON k.project_id = p.id
-                   WHERE k.user_email = ? AND k.project_id = ?
-                   ORDER BY k.created_at DESC""",
-                (user_email, project_id),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """SELECT k.*, COALESCE(p.name, '') AS project_name
-                   FROM knowledge_docs k
-                   LEFT JOIN projects p ON k.project_id = p.id
-                   WHERE k.user_email = ?
-                   ORDER BY k.created_at DESC""",
-                (user_email,),
-            ).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
-
-
-def delete_knowledge_doc(doc_id: str, user_email: str) -> bool:
-    conn = get_db_connection()
-    try:
-        with conn:
-            if not is_postgres():
-                conn.execute("DELETE FROM knowledge_chunks_fts WHERE doc_id = ? AND user_email = ?", (doc_id, user_email))
-            cur = conn.execute("DELETE FROM knowledge_docs WHERE id = ? AND user_email = ?", (doc_id, user_email))
-            return cur.rowcount > 0
-    finally:
-        conn.close()
-
-
-def search_knowledge(
-    user_email: str,
-    query: str,
-    project_id: str = "",
-    limit: int = 4,
-) -> List[Dict[str, Any]]:
-    """Retrieve the highest-scoring indexed knowledge chunks via Postgres GIN / SQLite FTS5 BM25 (with token fallback)."""
-    import re as _re
-    words = [w.lower() for w in _re.findall(r"[A-Za-z0-9_]{2,}", query or "")]
-    conn = get_db_connection()
-    try:
-        # 1. Primary path: Postgres tsvector GIN ranking or SQLite FTS5 BM25 ranking
-        if words:
-            if is_postgres():
-                pg_q = " ".join(words[:12])
-                try:
-                    if project_id:
-                        fts_rows = conn.execute(
-                            """SELECT kc.content, kc.chunk_index, kd.title, kd.filename, kd.project_id,
-                                      ts_rank(to_tsvector('english', kc.content), plainto_tsquery('english', ?)) AS rank_score
-                               FROM knowledge_chunks kc
-                               JOIN knowledge_docs kd ON kc.doc_id = kd.id
-                               WHERE to_tsvector('english', kc.content) @@ plainto_tsquery('english', ?)
-                                 AND kd.user_email = ?
-                                 AND (kd.project_id = ? OR kd.project_id = '')
-                               ORDER BY (kd.project_id = ?) DESC, rank_score DESC
-                               LIMIT ?""",
-                            (pg_q, pg_q, user_email, project_id, project_id, limit),
-                        ).fetchall()
-                    else:
-                        fts_rows = conn.execute(
-                            """SELECT kc.content, kc.chunk_index, kd.title, kd.filename, kd.project_id,
-                                      ts_rank(to_tsvector('english', kc.content), plainto_tsquery('english', ?)) AS rank_score
-                               FROM knowledge_chunks kc
-                               JOIN knowledge_docs kd ON kc.doc_id = kd.id
-                               WHERE to_tsvector('english', kc.content) @@ plainto_tsquery('english', ?)
-                                 AND kd.user_email = ?
-                               ORDER BY rank_score DESC
-                               LIMIT ?""",
-                            (pg_q, pg_q, user_email, limit),
-                        ).fetchall()
-                    if fts_rows:
-                        return [{k: r[k] for k in ("content", "chunk_index", "title", "filename", "project_id")} for r in fts_rows]
-                except Exception:
-                    pass
-            else:
-                fts_expr = " OR ".join(f'"{w}"*' for w in words[:12])
-                try:
-                    if project_id:
-                        fts_rows = conn.execute(
-                            """SELECT kc.content, kc.chunk_index, kd.title, kd.filename, kd.project_id,
-                                      bm25(knowledge_chunks_fts) AS rank_score
-                               FROM knowledge_chunks_fts
-                               JOIN knowledge_chunks kc ON kc.id = knowledge_chunks_fts.chunk_id
-                               JOIN knowledge_docs kd ON kd.id = knowledge_chunks_fts.doc_id
-                               WHERE knowledge_chunks_fts MATCH ?
-                                 AND knowledge_chunks_fts.user_email = ?
-                                 AND (knowledge_chunks_fts.project_id = ? OR knowledge_chunks_fts.project_id = '')
-                               ORDER BY (knowledge_chunks_fts.project_id = ?) DESC, rank_score ASC
-                               LIMIT ?""",
-                            (fts_expr, user_email, project_id, project_id, limit),
-                        ).fetchall()
-                    else:
-                        fts_rows = conn.execute(
-                            """SELECT kc.content, kc.chunk_index, kd.title, kd.filename, kd.project_id,
-                                      bm25(knowledge_chunks_fts) AS rank_score
-                               FROM knowledge_chunks_fts
-                               JOIN knowledge_chunks kc ON kc.id = knowledge_chunks_fts.chunk_id
-                               JOIN knowledge_docs kd ON kd.id = knowledge_chunks_fts.doc_id
-                               WHERE knowledge_chunks_fts MATCH ?
-                                 AND knowledge_chunks_fts.user_email = ?
-                               ORDER BY rank_score ASC
-                               LIMIT ?""",
-                            (fts_expr, user_email, limit),
-                        ).fetchall()
-                    if fts_rows:
-                        return [{k: r[k] for k in ("content", "chunk_index", "title", "filename", "project_id")} for r in fts_rows]
-                except Exception:
-                    pass
-
-        # 2. Fallback path: substring/project-priority scan
-        if project_id:
-            rows = conn.execute(
-                """SELECT kc.content, kc.chunk_index, kd.title, kd.filename, kd.project_id
-                   FROM knowledge_chunks kc
-                   JOIN knowledge_docs kd ON kc.doc_id = kd.id
-                   WHERE kd.user_email = ? AND (kd.project_id = ? OR kd.project_id = '')
-                   ORDER BY (kd.project_id = ?) DESC, kc.chunk_index ASC
-                   LIMIT 200""",
-                (user_email, project_id, project_id),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """SELECT kc.content, kc.chunk_index, kd.title, kd.filename, kd.project_id
-                   FROM knowledge_chunks kc
-                   JOIN knowledge_docs kd ON kc.doc_id = kd.id
-                   WHERE kd.user_email = ?
-                   ORDER BY kd.created_at DESC, kc.chunk_index ASC
-                   LIMIT 160""",
-                (user_email,),
-            ).fetchall()
-
-        if not rows:
-            return []
-
-        scored = []
-        for r in rows:
-            txt_low = r["content"].lower()
-            title_low = r["title"].lower()
-            score = sum(2 if w in title_low else 0 for w in words) + sum(txt_low.count(w) for w in words)
-            if project_id and r["project_id"] == project_id:
-                score += 1
-            if score > 0 or (project_id and r["project_id"] == project_id and not words):
-                scored.append((score, dict(r)))
-
-        scored.sort(key=lambda item: item[0], reverse=True)
-        return [item[1] for item in scored[:limit]]
-    finally:
-        conn.close()
-
-
-# ==========================================
-# Prompt Library
-# ==========================================
-
-
-def list_prompt_templates(user_email: str) -> List[Dict[str, Any]]:
-    conn = get_db_connection()
-    try:
-        rows = conn.execute(
-            "SELECT * FROM prompt_templates WHERE user_email = ? ORDER BY is_system_preset DESC, updated_at DESC",
-            (user_email,),
-        ).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
-
-
-def create_prompt_template(user_email: str, name: str, content: str, category: str = "general", description: str = "", is_system_preset: bool = False) -> str:
-    tid = str(uuid.uuid4())
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute(
-                """INSERT INTO prompt_templates (id, user_email, name, category, description, content, is_system_preset, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)""",
-                (tid, user_email, name.strip(), category.strip().lower() or "general", description.strip(), content.strip(), 1 if is_system_preset else 0),
-            )
-        return tid
-    finally:
-        conn.close()
-
-
-def update_prompt_template(tpl_id: str, user_email: str, name: str, content: str, category: str = "general", description: str = "") -> bool:
-    conn = get_db_connection()
-    try:
-        with conn:
-            cur = conn.execute(
-                """UPDATE prompt_templates
-                   SET name = ?, content = ?, category = ?, description = ?, updated_at = CURRENT_TIMESTAMP
-                   WHERE id = ? AND user_email = ?""",
-                (name.strip(), content.strip(), category.strip().lower() or "general", description.strip(), tpl_id, user_email),
-            )
-            return cur.rowcount > 0
-    finally:
-        conn.close()
-
-
-def delete_prompt_template(tpl_id: str, user_email: str) -> bool:
-    conn = get_db_connection()
-    try:
-        with conn:
-            cur = conn.execute("DELETE FROM prompt_templates WHERE id = ? AND user_email = ?", (tpl_id, user_email))
-            return cur.rowcount > 0
-    finally:
-        conn.close()
-
-
-# ==========================================
 # Scoped Gateway Client Keys
 # ==========================================
 
@@ -3214,249 +2593,47 @@ def verify_gateway_key(provided: str) -> Tuple[bool, str, float]:
         conn.close()
 
 
+
 # ==========================================
-# Workspace Export Bundle (Zero Secrets)
+# Modular Re-exports (100% Backward Compatibility)
 # ==========================================
-
-def export_workspace_bundle(user_email: str) -> Dict[str, Any]:
-    """Export all user conversations, messages, projects, prompts, and non-secret settings cleanly."""
-    convs = list_conversations(user_email)
-    conv_ids = [c["id"] for c in convs]
-    messages_by_conv: Dict[str, List[Dict[str, Any]]] = {}
-    for cid in conv_ids:
-        messages_by_conv[cid] = get_messages(cid)
-
-    safe_settings = get_all_settings()
-    for secret_k in list(safe_settings.keys()):
-        if (
-            secret_k in ("gateway_api_key", "app_access_pin_hash", "ext_pairing_token", "session_epoch")
-            or secret_k.startswith("user_epoch:")
-        ):
-            safe_settings.pop(secret_k, None)
-
-    return {
-        "schema": "poly-workspace-export-v1",
-        "exported_at": datetime.utcnow().isoformat() + "Z",
-        "user_email": user_email,
-        "projects": list_projects(user_email),
-        "prompt_templates": list_prompt_templates(user_email),
-        "knowledge_docs": list_knowledge_docs(user_email),
-        "conversations": convs,
-        "messages": messages_by_conv,
-        "settings": safe_settings,
-    }
-
-
-def _norm_import_text(val: Any, max_len: int) -> str:
-    txt = unicodedata.normalize("NFC", str(val or "")).replace("\x00", "")
-    return txt[:max_len]
-
-
-def _sanitize_import_timestamp(val: Any) -> Optional[str]:
-    import re as _re
-    if not isinstance(val, str):
-        return None
-    s = val.strip()
-    if _re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", s):
-        return s[:40]
-    return None
-
-
-def _nfc_normalize_bundle(obj: Any) -> Any:
-    """Normalize dict keys & string values to Unicode NFC before schema allowlist & ID checks."""
-    if isinstance(obj, str):
-        return unicodedata.normalize("NFC", obj).replace("\x00", "")
-    if isinstance(obj, list):
-        return [_nfc_normalize_bundle(x) for x in obj]
-    if isinstance(obj, dict):
-        return {unicodedata.normalize("NFC", str(k)): _nfc_normalize_bundle(v) for k, v in obj.items()}
-    return obj
-
-
-def import_workspace_bundle(
-    user_email: str,
-    bundle: Dict[str, Any],
-    apply: bool = False,
-) -> Dict[str, Any]:
-    """
-    Validate and idempotently merge a `poly-workspace-export-v1` bundle into the signed-in user's workspace.
-    Enforces depth/pollution checks, pre-allowlist Unicode NFC canonicalization, and strict field allowlists.
-    When `apply=False`, performs a non-mutating dry-run and returns counts of new items.
-    """
-    from poly import security as _sec
-
-    if not isinstance(bundle, dict):
-        raise ValueError("Unsupported bundle format (expected schema 'poly-workspace-export-v1').")
-
-    ok_depth, depth_msg = _sec.check_json_depth(bundle, max_depth=12)
-    if not ok_depth:
-        raise ValueError(depth_msg)
-
-    bundle = _nfc_normalize_bundle(bundle)
-    ok_depth_norm, depth_msg_norm = _sec.check_json_depth(bundle, max_depth=12)
-    if not ok_depth_norm:
-        raise ValueError(depth_msg_norm)
-
-    if bundle.get("schema") != "poly-workspace-export-v1":
-        raise ValueError("Unsupported bundle format (expected schema 'poly-workspace-export-v1').")
-
-    allowed_top = {"schema", "exported_at", "user_email", "projects", "prompt_templates", "knowledge_docs", "conversations", "messages", "settings"}
-    extra_top = set(bundle.keys()) - allowed_top
-    if extra_top:
-        raise ValueError(f"Unexpected bundle keys rejected: {', '.join(sorted(extra_top)[:5])}")
-
-    projects = bundle.get("projects") if isinstance(bundle.get("projects"), list) else []
-    prompts = bundle.get("prompt_templates") if isinstance(bundle.get("prompt_templates"), list) else []
-    convs = bundle.get("conversations") if isinstance(bundle.get("conversations"), list) else []
-    msgs_map = bundle.get("messages") if isinstance(bundle.get("messages"), dict) else {}
-
-    if len(projects) > 100 or len(prompts) > 200 or len(convs) > 500:
-        raise ValueError("Workspace bundle exceeds item safety limits (max 100 projects, 200 prompts, 500 chats).")
-
-    allowed_proj = {"id", "name", "description", "system_prompt", "created_at", "updated_at"}
-    allowed_prompt = {"id", "name", "category", "description", "content", "is_system_preset", "created_at", "updated_at"}
-    allowed_conv = {"id", "title", "system_prompt", "selected_model", "effort", "optimize_prompt", "project_id", "created_at", "updated_at"}
-    allowed_msg = {"id", "role", "content", "model_used", "account_id", "account_name", "fallback_occurred", "fallback_details", "attachments", "provider_used", "route_reason", "optimized_prompt", "compare_group_id", "created_at"}
-
-    for item in projects:
-        if not isinstance(item, dict) or (set(item.keys()) - allowed_proj):
-            raise ValueError("Invalid or unpermitted fields in imported project record.")
-    for item in prompts:
-        if not isinstance(item, dict) or (set(item.keys()) - allowed_prompt):
-            raise ValueError("Invalid or unpermitted fields in imported prompt record.")
-    for item in convs:
-        if not isinstance(item, dict) or (set(item.keys()) - allowed_conv):
-            raise ValueError("Invalid or unpermitted fields in imported conversation record.")
-
-    conn = get_db_connection()
-    try:
-        existing_pids = {
-            r[0]
-            for r in conn.execute("SELECT id FROM projects WHERE user_email = ?", (user_email,)).fetchall()
-        }
-        existing_tids = {
-            r[0]
-            for r in conn.execute("SELECT id FROM prompt_templates WHERE user_email = ?", (user_email,)).fetchall()
-        }
-        existing_cids = {
-            r[0]
-            for r in conn.execute("SELECT id FROM conversations WHERE user_email = ?", (user_email,)).fetchall()
-        }
-        existing_mids = {
-            r[0]
-            for r in conn.execute(
-                """SELECT m.id FROM messages m
-                   JOIN conversations c ON m.conversation_id = c.id
-                   WHERE c.user_email = ?""",
-                (user_email,),
-            ).fetchall()
-        }
-        global_cids = {r[0] for r in conn.execute("SELECT id FROM conversations").fetchall()}
-
-        new_projects = [p for p in projects if isinstance(p, dict) and p.get("id") and str(p["id"]) not in existing_pids]
-        new_prompts = [t for t in prompts if isinstance(t, dict) and t.get("id") and str(t["id"]) not in existing_tids]
-        new_convs = [c for c in convs if isinstance(c, dict) and c.get("id") and str(c["id"]) not in global_cids]
-
-        valid_conv_ids = existing_cids | {str(c["id"]) for c in new_convs}
-        new_msgs = []
-        for cid, msg_list in msgs_map.items():
-            if cid not in valid_conv_ids or not isinstance(msg_list, list):
-                continue
-            for m in msg_list:
-                if not isinstance(m, dict) or (set(m.keys()) - allowed_msg):
-                    raise ValueError("Invalid or unpermitted fields in imported message record.")
-                atts = m.get("attachments")
-                if isinstance(atts, list) and len(atts) > 10:
-                    raise ValueError("Imported message exceeds maximum 10 attachments limit.")
-                if m.get("id") and str(m["id"]) not in existing_mids:
-                    new_msgs.append((cid, m))
-                    if len(new_msgs) > 5000:
-                        raise ValueError("Workspace bundle exceeds 5000 message import safety cap.")
-
-        summary = {
-            "dry_run": not apply,
-            "added_projects": len(new_projects),
-            "added_prompts": len(new_prompts),
-            "added_conversations": len(new_convs),
-            "added_messages": len(new_msgs),
-        }
-        if not apply:
-            return summary
-
-        with conn:
-            for p in new_projects:
-                conn.execute(
-                    """INSERT INTO projects (id, user_email, name, description, system_prompt, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                       ON CONFLICT DO NOTHING""",
-                    (
-                        _norm_import_text(p["id"], 64),
-                        user_email,
-                        _norm_import_text(p.get("name") or "Imported Project", 120),
-                        _norm_import_text(p.get("description") or "", 500),
-                        _norm_import_text(p.get("system_prompt") or "", 8000),
-                    ),
-                )
-            for t in new_prompts:
-                conn.execute(
-                    """INSERT INTO prompt_templates (id, user_email, name, category, description, content, is_system_preset, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                       ON CONFLICT DO NOTHING""",
-                    (
-                        _norm_import_text(t["id"], 64),
-                        user_email,
-                        _norm_import_text(t.get("name") or "Imported Prompt", 120),
-                        _norm_import_text(t.get("category") or "general", 32),
-                        _norm_import_text(t.get("description") or "", 240),
-                        _norm_import_text(t.get("content") or "", 24000),
-                        1 if t.get("is_system_preset") else 0,
-                    ),
-                )
-            for c in new_convs:
-                conn.execute(
-                    """INSERT INTO conversations (id, user_email, title, system_prompt, selected_model, effort, optimize_prompt, project_id, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))
-                       ON CONFLICT DO NOTHING""",
-                    (
-                        _norm_import_text(c["id"], 64),
-                        user_email,
-                        _norm_import_text(c.get("title") or "Imported Chat", 200),
-                        _norm_import_text(c.get("system_prompt") or "", 8000),
-                        _norm_import_text(c.get("selected_model") or "auto", 120),
-                        _norm_import_text(c.get("effort") or "medium", 16),
-                        1 if c.get("optimize_prompt", 1) else 0,
-                        _norm_import_text(c.get("project_id") or "", 64),
-                        _sanitize_import_timestamp(c.get("created_at")),
-                        _sanitize_import_timestamp(c.get("updated_at")),
-                    ),
-                )
-            for cid, m in new_msgs:
-                role = "assistant" if m.get("role") == "assistant" else "user"
-                atts = m.get("attachments")
-                atts_json = json.dumps(atts) if isinstance(atts, list) else (str(atts) if atts else "[]")
-                conn.execute(
-                    """INSERT INTO messages
-                       (id, conversation_id, role, content, model_used, account_id, account_name, fallback_occurred, fallback_details, attachments, provider_used, route_reason, optimized_prompt, compare_group_id, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
-                       ON CONFLICT DO NOTHING""",
-                    (
-                        str(m["id"]),
-                        str(cid),
-                        role,
-                        str(m.get("content") or ""),
-                        m.get("model_used"),
-                        str(m.get("account_id") or ""),
-                        str(m.get("account_name") or ""),
-                        1 if m.get("fallback_occurred") else 0,
-                        str(m.get("fallback_details") or ""),
-                        atts_json,
-                        str(m.get("provider_used") or "claude"),
-                        str(m.get("route_reason") or ""),
-                        str(m.get("optimized_prompt") or ""),
-                        str(m.get("compare_group_id") or ""),
-                        _sanitize_import_timestamp(m.get("created_at")),
-                    ),
-                )
-        return summary
-    finally:
-        conn.close()
+from poly.db_users import (  # noqa: E402, F401
+    _DUMMY_SCRYPT_SALT,
+    _COMMON_PASSWORDS,
+    validate_password_strength,
+    _hash_password,
+    _verify_password_hash,
+    get_local_user_by_email,
+    create_local_user,
+    verify_local_user,
+    upsert_user_account,
+    get_user_by_email,
+    list_users,
+    count_users,
+    set_user_active,
+    change_user_password,
+    admin_reset_user_password,
+    get_user_password_fingerprint,
+    reset_user_password_with_token,
+)
+from poly.db_workspace import (  # noqa: E402, F401
+    list_projects,
+    get_project,
+    create_project,
+    update_project,
+    delete_project,
+    _chunk_text,
+    add_knowledge_doc,
+    list_knowledge_docs,
+    delete_knowledge_doc,
+    search_knowledge,
+    list_prompt_templates,
+    create_prompt_template,
+    update_prompt_template,
+    delete_prompt_template,
+    export_workspace_bundle,
+    _norm_import_text,
+    _sanitize_import_timestamp,
+    _nfc_normalize_bundle,
+    import_workspace_bundle,
+)
