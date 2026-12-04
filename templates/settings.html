@@ -167,7 +167,7 @@
                     {% else %}
                     <tr>
                       <td colspan="8" class="text-center text-muted poly-p-24">
-                        No AI accounts connected yet. Add Gemini, Groq, OpenRouter, Grok, ChatGPT, or sync Chrome profiles.
+                        No AI accounts connected yet. Add Anthropic Claude, Gemini, Groq, OpenRouter, Grok, or OpenAI API keys above.
                       </td>
                     </tr>
                     {% endfor %}
@@ -390,66 +390,34 @@
           </div>
 
           {% if is_admin %}
-          <div class="settings-card full-width">
+          <div class="settings-card">
             <div class="card-header">
-              <h2>Users Database &amp; Persistence</h2>
+              <h2>Admin Console &amp; Users</h2>
               <span class="badge {% if db_status.is_postgres %}badge-success{% elif db_status.persistent %}badge-model{% else %}badge-warning{% endif %}">
-                {{ db_status.backend|upper }}{% if not db_status.persistent %} · EPHEMERAL{% endif %}
+                {{ db_status.backend|upper }}
               </span>
             </div>
             <div class="card-body">
-              {% if not db_status.persistent %}
-              <div class="poly-callout-box poly-mb-12">
-                <strong class="poly-callout-title">POSTGRESQL RECOMMENDED ON VERCEL</strong>
-                Connect a managed Neon Postgres or Supabase Postgres database (`DATABASE_URL`) in Vercel Project Environment Variables so registered users, chats, and encrypted BYOK keys persist across serverless restarts.
-              </div>
-              {% endif %}
               <p class="text-muted poly-mb-12">
-                Active Engine: <strong>{{ db_status.backend }}</strong> &middot; Registered Users: <strong id="admin-users-count">{{ db_status.user_count }}</strong>
+                Signed-up users preserved: <strong>{{ db_status.user_count }}</strong>. Create accounts, manage roles, suspend users, and inspect tamper-evident audit logs in the Admin Console.
               </p>
-              <div class="table-responsive" tabindex="0" role="region" aria-label="Registered database users table">
-                <table class="pricing-table">
-                  <thead>
-                    <tr>
-                      <th>Email</th>
-                      <th>Name</th>
-                      <th>Auth</th>
-                      <th>Role</th>
-                      <th>Chats / Keys</th>
-                      <th>Active</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="admin-users-table-body">
-                    {% for u in db_users %}
-                    <tr data-user-id="{{ u.id }}">
-                      <td><strong>{{ u.email }}</strong></td>
-                      <td>{{ u.name }}</td>
-                      <td><span class="badge badge-model">{{ (u.auth_provider or 'local')|upper }}</span></td>
-                      <td><span class="badge {% if u.role == 'admin' %}badge-success{% else %}badge-model{% endif %}">{{ (u.role or 'user')|upper }}</span></td>
-                      <td>{{ u.conversation_count or 0 }} / {{ u.account_count or 0 }}</td>
-                      <td>
-                        <input type="checkbox" class="chk-toggle-db-user" data-user-id="{{ u.id }}" data-email="{{ u.email|e }}"
-                          aria-label="Toggle active status for {{ u.email|e }}"
-                          {% if u.is_active %}checked{% endif %}
-                          {% if u.email == current_user.email %}disabled title="Cannot deactivate your active session"{% endif %}>
-                      </td>
-                      <td>
-                        <button type="button" class="btn btn-sm btn-secondary btn-reset-db-user-pw"
-                          data-user-id="{{ u.id }}" data-email="{{ u.email|e }}">Reset Password</button>
-                      </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                      <td colspan="7" class="text-center text-muted poly-p-24">No database user records yet.</td>
-                    </tr>
-                    {% endfor %}
-                  </tbody>
-                </table>
-              </div>
+              <a href="{{ url_for('admin_console_view') }}" class="btn btn-primary btn-sm" id="btn-open-admin-console">Open Admin Console &rarr;</a>
             </div>
           </div>
           {% endif %}
+
+          <div class="settings-card">
+            <div class="card-header">
+              <h2>Poly Companion Extension</h2>
+              <span class="badge badge-model">MV3</span>
+            </div>
+            <div class="card-body">
+              <p class="text-muted poly-mb-12">
+                Minimal quick-prompt &amp; right-click selection sender for Chrome/Edge. Zero cookies collected; configure only your Workspace URL.
+              </p>
+              <a href="{{ url_for('api_download_companion_extension') }}" class="btn btn-secondary btn-sm" id="btn-download-companion-ext">Download Extension (.zip)</a>
+            </div>
+          </div>
 
           <div class="settings-card">
             <div class="card-header">

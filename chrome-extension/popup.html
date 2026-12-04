@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Poly Companion</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="head">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="Poly" width="22" height="22">
+        <span>Poly</span>
+      </div>
+      <div class="head-right">
+        <span id="env-pill" class="pill">Live</span>
+        <button type="button" id="btn-toggle-settings" class="icon-btn" title="Configure workspace URL" aria-label="Configure workspace URL" aria-expanded="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <section id="settings-drawer" class="settings-drawer hidden" aria-label="Workspace URL configuration">
+      <label class="label" for="workspace-url-input">Poly Workspace URL</label>
+      <input type="url" id="workspace-url-input" class="input" placeholder="https://www.amankumarx1.xyz/poly">
+      <div class="preset-row">
+        <button type="button" class="chip" data-url="https://www.amankumarx1.xyz/poly">Live (/poly)</button>
+        <button type="button" class="chip" data-url="http://127.0.0.1:5000">Localhost</button>
+        <button type="button" id="btn-save-url" class="chip chip-accent">Save</button>
+      </div>
+    </section>
+
+    <main class="body">
+      <textarea id="prompt-input" class="textarea" rows="4" placeholder="Write a prompt or highlight text on any page..."></textarea>
+      <div class="intent-row" role="group" aria-label="Intent prefix">
+        <button type="button" class="intent-chip active" data-prefix="">Auto</button>
+        <button type="button" class="intent-chip" data-prefix="/code ">/code</button>
+        <button type="button" class="intent-chip" data-prefix="/web ">/web</button>
+        <button type="button" class="intent-chip" data-prefix="/qa ">/qa</button>
+      </div>
+      <button type="button" id="btn-send" class="btn-primary">Send to Poly Workspace</button>
+      <div class="links-row">
+        <button type="button" id="btn-open-chat" class="btn-secondary">Open Chat</button>
+        <button type="button" id="btn-open-settings" class="btn-secondary">API Keys</button>
+      </div>
+      <p id="status-msg" class="status" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

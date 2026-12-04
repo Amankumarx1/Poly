@@ -2518,6 +2518,8 @@ from poly.db_users import (  # noqa: E402, F401
     list_users,
     count_users,
     set_user_active,
+    set_user_role,
+    delete_user_account,
     change_user_password,
     admin_reset_user_password,
     get_user_password_fingerprint,

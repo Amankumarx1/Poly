@@ -100,6 +100,18 @@
         </svg>
         <span class="sidebar-item-label">Compare</span>
       </a>
+      {% if is_admin %}
+      <a href="{{ url_for('admin_console_view') }}"
+        class="sidebar-nav-item {% if active_nav == 'admin' %}active{% endif %}"
+        {% if active_nav == 'admin' %}aria-current="page"{% endif %}
+        title="Admin Console">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+        <span class="sidebar-item-label">Admin</span>
+      </a>
+      {% endif %}
     </nav>
   </div>
 

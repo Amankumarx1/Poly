@@ -83,9 +83,15 @@ def is_admin_user(user: Optional[Dict[str, Any]] = None) -> bool:
     if not email:
         return False
     if Config.ADMIN_EMAILS:
-        return email in Config.ADMIN_EMAILS
+        if email in Config.ADMIN_EMAILS:
+            return True
+        db_user = db.get_user_by_email(email)
+        return bool(db_user and db_user.get("role") == "admin" and db_user.get("is_active", 1))
     if Config.PUBLIC_MODE:
-        return len(Config.ALLOWED_EMAILS) == 1 and email == Config.ALLOWED_EMAILS[0]
+        if len(Config.ALLOWED_EMAILS) == 1 and email == Config.ALLOWED_EMAILS[0]:
+            return True
+        db_user = db.get_user_by_email(email)
+        return bool(db_user and db_user.get("role") == "admin" and db_user.get("is_active", 1))
     return True
 
 

@@ -345,3 +345,58 @@ def reset_user_password_with_token(email: str, new_password: str) -> Tuple[bool,
     return True, "Password updated. You can now sign in with your new password."
 
 
+def set_user_role(user_id: str, role: str, acting_email: str = "") -> Tuple[bool, Optional[str]]:
+    """Promote or demote a user role ('user' or 'admin'), guarding self-demotion and last active admin."""
+    next_role = (role or "").strip().lower()
+    if next_role not in ("user", "admin"):
+        return False, "Role must be 'user' or 'admin'."
+    conn = _db().get_db_connection()
+    try:
+        row = conn.execute("SELECT id, email, role, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return False, "User not found."
+        target_email = (row["email"] or "").strip().lower()
+        if next_role != "admin":
+            if acting_email and target_email == acting_email.strip().lower():
+                return False, "Cannot demote your own active administrator account."
+            if row["role"] == "admin":
+                cnt_row = conn.execute(
+                    "SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1"
+                ).fetchone()
+                if cnt_row and int(cnt_row["c"]) <= 1:
+                    return False, "Cannot demote the last active administrator."
+        with conn:
+            conn.execute(
+                "UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (next_role, user_id),
+            )
+        return True, None
+    finally:
+        conn.close()
+
+
+def delete_user_account(user_id: str, acting_email: str = "") -> Tuple[bool, str]:
+    """Delete a single user record by admin request without touching other users' sign-up data."""
+    conn = _db().get_db_connection()
+    try:
+        row = conn.execute("SELECT id, email, role, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return False, "User not found."
+        target_email = (row["email"] or "").strip().lower()
+        if acting_email and target_email == acting_email.strip().lower():
+            return False, "Cannot delete your own signed-in administrator account."
+        if row["role"] == "admin" and row["is_active"]:
+            cnt_row = conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1"
+            ).fetchone()
+            if cnt_row and int(cnt_row["c"]) <= 1:
+                return False, "Cannot delete the last active administrator."
+        with conn:
+            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    finally:
+        conn.close()
+    _db().bump_user_session_epoch(target_email)
+    return True, f"Deleted user record for {target_email}."
+
+
+

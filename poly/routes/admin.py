@@ -9,14 +9,15 @@ import re
 import time
 import zipfile
 import requests
-from flask import Response, jsonify, request, send_file, session
+from pathlib import Path
+from flask import Response, jsonify, render_template, request, send_file, session
 from werkzeug.utils import secure_filename
 
 from poly import ai_router, db, provider_clients, security
 from poly.auth import admin_required, get_current_user, is_admin_user, login_required
 from poly.claude_client import claude_manager
 from poly.config import Config
-from poly.routes.common import _get_json_dict, _probe_gateway_status
+from poly.routes.common import _get_cached_accounts, _get_json_dict, _probe_gateway_status
 
 logger = logging.getLogger("claude_chat")
 
@@ -245,26 +246,133 @@ def register_admin_routes(app):
         return jsonify({"success": True, "message": msg})
 
 
-    @app.route("/api/admin/users", methods=["GET"])
+    def _read_recent_audit_entries(limit: int = 40):
+        audit_path = Path(Config.LOG_DIR) / "security_audit.log"
+        if not audit_path.exists():
+            return []
+        try:
+            lines = [ln for ln in audit_path.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+            parsed = []
+            for ln in lines[-max(1, min(int(limit), 200)):]:
+                try:
+                    item = json.loads(ln)
+                    item["actor"] = security.redact_secrets(str(item.get("actor") or ""))
+                    item["detail"] = security.redact_secrets(str(item.get("detail") or ""))[:200]
+                    parsed.append(item)
+                except Exception:
+                    continue
+            parsed.reverse()
+            return parsed
+        except Exception:
+            return []
+
+    @app.route("/admin")
+    @admin_required
+    def admin_console_view():
+        """Dedicated administrator console for users, roles, audit logs, and pool health."""
+        users = db.list_users()
+        audit_ok, audit_count = security.verify_audit_log_chain()
+        raw_accs = _get_cached_accounts(owner_email=None, include_shared=True)
+        pool_summary = {
+            "total": len(raw_accs),
+            "active": len([a for a in raw_accs if a.get("is_active")]),
+            "exhausted": len([a for a in raw_accs if a.get("is_exhausted")]),
+            "providers": len({a.get("provider", "claude") for a in raw_accs if a.get("is_active")}),
+        }
+        db_status = {
+            "backend": "PostgreSQL" if db.is_postgres() else "SQLite",
+            "is_postgres": db.is_postgres(),
+            "persistent": db.is_postgres() or not Config.IS_VERCEL,
+            "user_count": len(users),
+        }
+        return render_template(
+            "admin.html",
+            db_users=users,
+            db_status=db_status,
+            pool_summary=pool_summary,
+            gateway_info=_probe_gateway_status(),
+            audit_chain_ok=audit_ok,
+            audit_total=audit_count,
+            audit_entries=_read_recent_audit_entries(40),
+        )
+
+    @app.route("/api/admin/users", methods=["GET", "POST"])
     @admin_required
     def api_admin_list_users():
-        return jsonify({"users": db.list_users()})
-
-
-    @app.route("/api/admin/users/<user_id>", methods=["PATCH"])
-    @admin_required
-    def api_admin_update_user(user_id: str):
+        if request.method == "GET":
+            return jsonify({"users": db.list_users()})
         actor = get_current_user()["email"]
         data, jerr = _get_json_dict()
         if jerr:
             return jerr
-        if "is_active" not in data:
-            return jsonify({"error": "is_active field is required."}), 400
-        ok, err = db.set_user_active(user_id, bool(data["is_active"]), acting_email=actor)
-        if not ok:
-            return jsonify({"error": err or "Failed to update user."}), 400
-        security.log_security_audit("admin_user_status", actor=actor, detail=f"user_id={user_id} active={bool(data['is_active'])}")
+        email = str(data.get("email") or "").strip().lower()
+        name = str(data.get("name") or "").strip()
+        password = str(data.get("password") or "")
+        role = str(data.get("role") or "user").strip().lower()
+        try:
+            created = db.create_local_user(email=email, password=password, name=name, role=role)
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+        security.log_security_audit("admin_user_created", actor=actor, detail=f"email={created['email']} role={created['role']}")
+        return jsonify({"success": True, "user": created}), 201
+
+
+    @app.route("/api/admin/users/<user_id>", methods=["PATCH", "DELETE"])
+    @admin_required
+    def api_admin_update_user(user_id: str):
+        actor = get_current_user()["email"]
+        if request.method == "DELETE":
+            ok, msg = db.delete_user_account(user_id, acting_email=actor)
+            if not ok:
+                return jsonify({"error": msg}), 400
+            security.log_security_audit("admin_user_deleted", actor=actor, detail=f"user_id={user_id}")
+            return jsonify({"success": True, "message": msg})
+
+        data, jerr = _get_json_dict()
+        if jerr:
+            return jerr
+        if "is_active" not in data and "role" not in data:
+            return jsonify({"error": "Provide is_active and/or role to update."}), 400
+        if "is_active" in data:
+            ok, err = db.set_user_active(user_id, bool(data["is_active"]), acting_email=actor)
+            if not ok:
+                return jsonify({"error": err or "Failed to update active status."}), 400
+            security.log_security_audit("admin_user_status", actor=actor, detail=f"user_id={user_id} active={bool(data['is_active'])}")
+        if "role" in data:
+            ok_r, err_r = db.set_user_role(user_id, str(data["role"]), acting_email=actor)
+            if not ok_r:
+                return jsonify({"error": err_r or "Failed to update role."}), 400
+            security.log_security_audit("admin_user_role", actor=actor, detail=f"user_id={user_id} role={str(data['role']).lower()}")
         return jsonify({"success": True})
+
+
+    @app.route("/api/admin/audit-logs", methods=["GET"])
+    @admin_required
+    def api_admin_audit_logs():
+        ok, count = security.verify_audit_log_chain()
+        return jsonify({"chain_ok": ok, "total_entries": count, "entries": _read_recent_audit_entries(60)})
+
+
+    @app.route("/api/extension/download", methods=["GET"])
+    @login_required
+    def api_download_companion_extension():
+        """Serve the clean, official-API companion MV3 extension folder as a zip archive."""
+        ext_root = Path(Config.BASE_DIR) / "chrome-extension"
+        if not ext_root.is_dir():
+            return jsonify({"error": "Companion extension package unavailable."}), 404
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in sorted(ext_root.rglob("*")):
+                if item.is_file():
+                    rel = item.relative_to(ext_root).as_posix()
+                    zf.write(item, arcname=f"poly-companion/{rel}")
+        buf.seek(0)
+        return send_file(
+            buf,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name="poly-companion-extension.zip",
+        )
 
 
     @app.route("/api/admin/users/<user_id>/reset-password", methods=["POST"])

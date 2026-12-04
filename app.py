@@ -451,12 +451,11 @@ def settings_view():
         "auth_provider": session.get("_auth_provider", "local"),
         "has_password": 0,
     }
-    db_users = db.list_users() if admin else []
     db_status = {
         "backend": "PostgreSQL" if db.is_postgres() else "SQLite",
         "is_postgres": db.is_postgres(),
         "persistent": db.is_postgres() or not Config.IS_VERCEL,
-        "user_count": len(db_users) if admin else 0,
+        "user_count": db.count_users() if admin else 0,
     }
 
     return render_template(
@@ -471,7 +470,6 @@ def settings_view():
         stats=stats,
         pin_enabled=db.has_app_pin() if admin else False,
         db_user=db_user,
-        db_users=db_users,
         db_status=db_status,
         embed_mode=(request.args.get("embed") == "1"),
     )

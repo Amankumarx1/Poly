@@ -737,8 +737,6 @@
     }
   }
 
-  async function manageExtensionPairingToken() {}
-
   document.addEventListener('DOMContentLoaded', () => {
     const qs = document.getElementById('global-quick-search');
     if (qs) qs.addEventListener('input', () => filterSettingsCards(qs.value));
@@ -810,49 +808,6 @@
         btn.disabled = false;
       }
     });
-    document.querySelectorAll('.chk-toggle-db-user').forEach(chk => chk.addEventListener('change', async () => {
-      const uid = chk.dataset.userId;
-      const email = chk.dataset.email || 'user';
-      try {
-        const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ is_active: chk.checked }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Failed to update user');
-        window.PolyUI.toast(chk.checked ? `Activated ${email}` : `Suspended ${email}`, 'info', 2200);
-      } catch (err) {
-        chk.checked = !chk.checked;
-        window.PolyUI.toast(err.message, 'error');
-      }
-    }));
-    document.querySelectorAll('.btn-reset-db-user-pw').forEach(b => b.addEventListener('click', async () => {
-      const uid = b.dataset.userId;
-      const email = b.dataset.email || 'user';
-      const newPw = await window.PolyUI.promptInput({
-        title: `Reset Password (${email})`,
-        message: 'Enter a temporary strong password (10+ characters with upper/lower/digit/symbol):',
-        placeholder: 'New strong password...',
-        confirmText: 'Set Password',
-      });
-      if (!newPw) return;
-      b.disabled = true;
-      try {
-        const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/reset-password`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ new_password: newPw }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Reset failed');
-        window.PolyUI.toast(data.message || 'Password reset.', 'success', 2800);
-      } catch (err) {
-        window.PolyUI.toast(err.message, 'error');
-      } finally {
-        b.disabled = false;
-      }
-    }));
     bind('btn-test-new-acc', testNewAccountCredentials);
     bind('btn-submit-add-acc', () => submitAddAccount());
     bind('btn-submit-edit-acc', () => submitEditAccount());

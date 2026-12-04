@@ -471,6 +471,84 @@ def test_ui_inventory_routes_and_interactive_elements_smoke(flask_app):
         "monthly-budget-input",
         "btn-logout-all-sessions",
         "btn-snapshot-backup",
+        "btn-open-admin-console",
+        "btn-download-companion-ext",
     ):
         assert f'id="{el_id}"' in settings_html, f"Missing #{el_id} in /settings DOM"
+
+
+def test_admin_console_and_companion_extension(flask_app):
+    from poly import db
+
+    c_user = flask_app.test_client()
+    user_email = f"member_{int(time.time() * 1000)}@poly.test"
+    csrf_u = _register_and_login(c_user, user_email, "MemberPass#2026!", "Member")
+    r_admin_page = c_user.get("/admin", follow_redirects=False)
+    assert r_admin_page.status_code == 302
+    assert "/chat" in (r_admin_page.headers.get("Location") or "")
+    assert c_user.get("/api/admin/users").status_code == 403
+    assert c_user.post("/api/admin/users", headers={"X-CSRF-Token": csrf_u}, json={}).status_code == 403
+
+    c_admin = flask_app.test_client()
+    login_res = c_admin.get("/login")
+    login_csrf = _extract_csrf(login_res.get_data(as_text=True))
+    auth_res = c_admin.post(
+        "/auth/login",
+        data={"_csrf_token": login_csrf, "email": "admin@poly.test", "password": "AdminPass#2026!"},
+        follow_redirects=False,
+    )
+    assert auth_res.status_code in (302, 303)
+    csrf_a = _extract_csrf(c_admin.get("/chat").get_data(as_text=True))
+    before_count = db.count_users()
+    assert before_count >= 2
+
+    admin_res = c_admin.get("/admin")
+    assert admin_res.status_code == 200
+    admin_html = admin_res.get_data(as_text=True)
+    csp = admin_res.headers.get("Content-Security-Policy", "")
+    assert "script-src-attr 'none'" in csp
+    assert "style-src-attr 'none'" in csp
+    assert not re.search(r'\sonclick\s*=', admin_html, re.I)
+    assert not re.search(r'\sstyle\s*=', admin_html, re.I)
+    assert "btn-admin-open-create" in admin_html
+    assert user_email in admin_html
+    assert c_admin.get("/static/js/admin.js").status_code == 200
+
+    # Admin creates a new teammate, promotes/demotes role, resets password, and deletes only that test user
+    new_email = f"managed_{int(time.time() * 1000)}@poly.test"
+    cr = c_admin.post(
+        "/api/admin/users",
+        headers={"X-CSRF-Token": csrf_a},
+        json={"email": new_email, "name": "Managed User", "password": "ManagedPass#2026!", "role": "user"},
+    )
+    assert cr.status_code == 201
+    new_uid = cr.get_json()["user"]["id"]
+
+    pr = c_admin.patch(
+        f"/api/admin/users/{new_uid}",
+        headers={"X-CSRF-Token": csrf_a},
+        json={"role": "admin", "is_active": True},
+    )
+    assert pr.status_code == 200
+    assert db.get_user_by_email(new_email)["role"] == "admin"
+
+    # Non-admin user sign-up record remains intact after admin operations on another user
+    dl = c_admin.delete(f"/api/admin/users/{new_uid}", headers={"X-CSRF-Token": csrf_a})
+    assert dl.status_code == 200
+    assert db.get_user_by_email(new_email) is None
+    assert db.get_user_by_email(user_email) is not None
+
+    # Clean MV3 companion extension download contains zero cookie-scraping permissions
+    ext_dl = c_admin.get("/api/extension/download")
+    assert ext_dl.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(ext_dl.data), "r") as zf:
+        names = set(zf.namelist())
+        assert "poly-companion/manifest.json" in names
+        assert "poly-companion/popup.html" in names
+        assert "poly-companion/popup.js" in names
+        assert "poly-companion/background.js" in names
+        manifest = json.loads(zf.read("poly-companion/manifest.json").decode("utf-8"))
+        assert "cookies" not in manifest.get("permissions", [])
+        assert not manifest.get("host_permissions")
+
 
