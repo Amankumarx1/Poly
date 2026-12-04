@@ -480,7 +480,7 @@ def _get_configured_provider_candidates(
                 "name": "Default Claude",
                 "provider": "claude",
                 "api_key": claude_manager.default_api_key,
-                "default_model": "claude-sonnet-5-5",
+                "default_model": Config.PROVIDER_CATALOG["claude"]["default_model"],
             }]
         if accs:
             seen.add(prov)

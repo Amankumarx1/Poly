@@ -2,7 +2,7 @@
 <footer class="poly-hz-footer">
   <div class="poly-hz-footer-inner">
     <a href="{{ url_for('index') }}" class="poly-hz-footer-brand">
-      <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="22" height="22" class="poly-fox-logo">
+      <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="22" height="22" loading="lazy" decoding="async" class="poly-fox-logo">
       <span>Poly</span>
     </a>
 
@@ -11,6 +11,8 @@
       <a href="#showcase">Showcase</a>
       <a href="#deployment">Modes</a>
       <a href="#security">Security</a>
+      <a href="{{ url_for('privacy_view') }}">Privacy</a>
+      <a href="{{ url_for('terms_view') }}">Terms</a>
       <a href="{{ url_for('auth.login') }}">Sign in</a>
       <a href="https://github.com/Amankumarx1/Poly" target="_blank" rel="noopener noreferrer">GitHub</a>
     </nav>

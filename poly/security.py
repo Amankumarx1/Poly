@@ -1129,16 +1129,45 @@ def suppress_crash_dumps() -> None:
     try:
         import faulthandler
         faulthandler.disable()
-    except Exception as exc:
-        logger.warning("Security audit log write failed (%s): %s", event, redact_secrets(str(exc)))
+    except Exception:
+        pass
     try:
         import sys as _sys
         if _sys.platform == "win32":
             import ctypes
             # SEM_FAILCRITICALERRORS (0x0001) | SEM_NOGPFAULTERRORBOX (0x0002)
             ctypes.windll.kernel32.SetErrorMode(0x0003)
-    except Exception as exc:
-        logger.warning("Security audit log write failed (%s): %s", event, redact_secrets(str(exc)))
+    except Exception:
+        pass
+
+
+def report_server_error(err: Exception, path: str = "", method: str = "") -> None:
+    """Best-effort non-blocking error monitoring webhook hook (redacts all secrets)."""
+    hook = (os.getenv("ERROR_MONITOR_WEBHOOK_URL") or "").strip()
+    if not hook:
+        return
+    ok_u, _ = validate_provider_base_url(hook, allow_local_override=False)
+    if not ok_u:
+        return
+    req_id = getattr(g, "request_id", "") if has_request_context() else ""
+    payload = {
+        "service": "poly",
+        "event": "unhandled_exception",
+        "request_id": str(req_id)[:32],
+        "method": (method or "")[:16],
+        "path": (path or "")[:160],
+        "error_type": type(err).__name__,
+        "message": redact_secrets(str(err))[:300],
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+
+    def _send() -> None:
+        try:
+            safe_requests_call("POST", hook, json=payload, timeout=3, stream=False)
+        except Exception:
+            pass
+
+    threading.Thread(target=_send, daemon=True).start()
 
 
 def make_sse_response(generator) -> Response:
@@ -1151,6 +1180,27 @@ def make_sse_response(generator) -> Response:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class _JsonLogFormatter(logging.Formatter):
+    """Structured single-line JSON log formatter including optional Flask request_id."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        req_id = ""
+        try:
+            if has_request_context():
+                req_id = str(getattr(g, "request_id", "") or "")
+        except Exception:
+            pass
+        obj = {
+            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if req_id:
+            obj["request_id"] = req_id
+        return json.dumps(obj, ensure_ascii=False)
 
 
 def configure_logging(
@@ -1166,7 +1216,12 @@ def configure_logging(
     import sys
     from logging.handlers import RotatingFileHandler
 
-    formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s]: %(message)s")
+    use_json = (os.getenv("LOG_FORMAT") or "").strip().lower() == "json"
+    formatter: logging.Formatter = (
+        _JsonLogFormatter()
+        if use_json
+        else logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s]: %(message)s")
+    )
     log_filter = SecretRedactingFilter()
     target = logging.getLogger() if attach_to_root else logging.getLogger(logger_name)
     target.setLevel(logging.INFO)

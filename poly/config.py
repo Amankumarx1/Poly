@@ -385,3 +385,27 @@ class Config:
         "meta-llama/llama-3.3-70b-instruct:free": "General Q&A & Documentation",
         "qwen/qwen-2.5-coder-32b-instruct:free": "Coding & Script Generation",
     }
+
+    @classmethod
+    def validate_startup(cls, strict: bool = False):
+        """Validate critical security & persistence configuration at startup."""
+        errors = []
+        if not cls.SECRET_KEY or len(cls.SECRET_KEY) < 32 or str(cls.SECRET_KEY).startswith("replace_with"):
+            errors.append("FLASK_SECRET_KEY / .secret_key must be configured (>= 32 chars, non-placeholder).")
+        if cls.PUBLIC_MODE:
+            if not cls.ALLOWED_HOSTS:
+                errors.append("ALLOWED_HOSTS must be configured when PUBLIC_MODE=true.")
+            if IS_VERCEL and cls.DB_BACKEND != "postgres":
+                errors.append("DATABASE_URL (PostgreSQL) is required when PUBLIC_MODE=true on Vercel.")
+            if IS_VERCEL and not (os.getenv("VAULT_MASTER_KEY") or "").strip():
+                errors.append("VAULT_MASTER_KEY must be set on serverless hosts when PUBLIC_MODE=true.")
+            has_auth = bool(
+                (cls.AUTH0_DOMAIN and cls.AUTH0_CLIENT_ID and cls.AUTH0_CLIENT_SECRET)
+                or (cls.GOOGLE_CLIENT_ID and cls.GOOGLE_CLIENT_SECRET)
+                or os.getenv("ALLOW_PUBLIC_LOCAL_AUTH", "true").lower() == "true"
+            )
+            if not has_auth:
+                errors.append("At least one authentication method must be enabled in PUBLIC_MODE.")
+        if strict and errors:
+            raise RuntimeError("Startup configuration validation failed: " + "; ".join(errors))
+        return errors

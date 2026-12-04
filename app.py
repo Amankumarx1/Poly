@@ -1,8 +1,11 @@
+import atexit
 import json
 import logging
 import os
 import re
+import signal
 import sys
+import uuid
 from typing import Any, Dict
 
 from flask import (
@@ -87,8 +90,31 @@ app.wsgi_app = _SubpathProxyMiddleware(app.wsgi_app)
 
 init_oauth(app)
 security.init_limiter(app)   # attach rate limiter
+for _cfg_warn in Config.validate_startup(strict=Config.PUBLIC_MODE and not bool(os.getenv("PYTEST_CURRENT_TEST"))):
+    logger.warning("Startup config check: %s", _cfg_warn)
 db.init_db()
 app.register_blueprint(auth_bp)
+
+
+def _graceful_shutdown(*_args) -> None:
+    """Close pooled database connections and SDK HTTP clients on process exit."""
+    try:
+        claude_manager.close_all()
+    except Exception:
+        pass
+    try:
+        db.close_pg_pools()
+    except Exception:
+        pass
+
+
+atexit.register(_graceful_shutdown)
+for _sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None)):
+    if _sig is not None:
+        try:
+            signal.signal(_sig, lambda *a: (_graceful_shutdown(), sys.exit(0)))
+        except Exception:
+            pass
 
 
 # ==========================================
@@ -98,9 +124,12 @@ app.register_blueprint(auth_bp)
 @app.before_request
 def enforce_csrf_and_origin_guards():
     """
-    Enforce anti-DNS-rebinding Host checks and CSRF validation on all state-mutating /api/* endpoints.
-    Extension bridge (/api/extension/register) enforces loopback IP + extension Origin/Sec-Fetch checks.
+    Assign a sanitized request correlation ID, enforce anti-DNS-rebinding Host checks,
+    and validate origin/CSRF headers on state-mutating /api/* endpoints.
     """
+    raw_req_id = re.sub(r"[^A-Za-z0-9_-]", "", (request.headers.get("X-Request-Id") or "")[:32])
+    g.request_id = raw_req_id or uuid.uuid4().hex[:16]
+
     if not security.is_allowed_request_host(request.host, is_public=Config.PUBLIC_MODE):
         logger.warning("Blocked untrusted Host header '%s' from %s", request.host, request.remote_addr)
         security.log_security_audit("host_blocked", detail=f"host={str(request.host)[:120]}")
@@ -186,6 +215,8 @@ def apply_security_headers(response: Response) -> Response:
     response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
     response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+    if getattr(g, "request_id", None):
+        response.headers["X-Request-Id"] = g.request_id
     response.headers["Content-Security-Policy"] = security.build_csp(
         nonce=security.get_csp_nonce(),
         strict_scripts=True,
@@ -263,6 +294,7 @@ def request_entity_too_large(e):
 @app.errorhandler(500)
 def internal_server_error(e):
     logger.exception("Internal Server Error on %s: %s", request.path, e)
+    security.report_server_error(e, request.path, request.method)
     if request.is_json or request.path.startswith("/api/"):
         return jsonify({"error": "An internal server error occurred. Please try again."}), 500
     return render_template(
@@ -464,6 +496,38 @@ def knowledge_view():
     user = get_current_user()
     docs = db.list_knowledge_docs(user["email"])
     return render_template("knowledge.html", docs=docs, projects=db.list_projects(user["email"]))
+
+
+@app.route("/privacy")
+def privacy_view():
+    """Public privacy policy page."""
+    return render_template("privacy.html")
+
+
+@app.route("/terms")
+def terms_view():
+    """Public terms of use page."""
+    return render_template("terms.html")
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    """Allow indexing of public pages while disallowing authenticated and API endpoints."""
+    body = "\n".join([
+        "User-agent: *",
+        "Allow: /",
+        "Allow: /privacy",
+        "Allow: /terms",
+        "Disallow: /api/",
+        "Disallow: /auth/",
+        "Disallow: /chat",
+        "Disallow: /settings",
+        "Disallow: /projects",
+        "Disallow: /prompts",
+        "Disallow: /knowledge",
+        "",
+    ])
+    return Response(body, mimetype="text/plain; charset=utf-8")
 
 
 @app.route("/dashboard")

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Privacy Policy | Poly{% endblock %}
+{% block meta_description %}How Poly stores user accounts, conversation history, uploaded attachments, and official provider API keys securely.{% endblock %}
+
+{% block content %}
+<main id="main-content" tabindex="-1" class="poly-auth-panel poly-error-panel">
+  <div class="poly-auth-card poly-legal-card">
+    <img src="{{ url_for('static', filename='img/poly-fox.png') }}" alt="Poly" width="44" height="44" class="poly-error-fox">
+    <h1>Privacy Policy</h1>
+    <p class="text-muted poly-text-13 poly-mb-12">Last updated: December 2026</p>
+
+    <div class="poly-legal-body">
+      <h2>1. Data Stored by Poly</h2>
+      <p>Poly stores your account email, display name, conversation history, projects, prompt templates, knowledge notes, and token usage metrics to operate your workspace.</p>
+
+      <h2>2. Official API Credentials</h2>
+      <p>Provider API keys (such as Anthropic, Google Gemini, Groq, OpenAI, Grok, and OpenRouter) are encrypted server-side using AES-256-GCM AEAD, masked in the user interface, and omitted from workspace exports and server logs.</p>
+
+      <h2>3. Third-Party Model Providers</h2>
+      <p>Prompts and uploaded files are sent only to the AI provider selected by the router or by you manually for that conversation turn. Each provider processes requests under its own privacy and API terms.</p>
+
+      <h2>4. Sessions &amp; Retention</h2>
+      <p>Authentication uses HttpOnly, SameSite session cookies. You may export or delete your conversations, knowledge items, and connected provider keys at any time inside Poly.</p>
+    </div>
+
+    <div class="poly-center-gap-10 poly-mt-16">
+      <a href="{{ url_for('index') }}" class="btn btn-secondary">&larr; Back to Home</a>
+      <a href="{{ url_for('terms_view') }}" class="btn btn-secondary">Terms of Use</a>
+      <a href="{{ url_for('auth.login') }}" class="btn btn-primary">Sign in</a>
+    </div>
+  </div>
+</main>
+{% endblock %}

@@ -311,3 +311,166 @@ def test_messages_ordering_and_postgres_schema_safety(flask_app):
 
     if os.environ.get("POLY_TEST_USE_POSTGRES") == "1":
         assert db.is_postgres() is True
+
+
+def test_intent_router_and_manual_override(flask_app):
+    from poly import ai_router, db
+
+    # Explicit target parser: auto, usecase, provider:model, and bare Claude model IDs
+    assert ai_router.parse_requested_target("auto") == ("auto", "")
+    assert ai_router.parse_requested_target("usecase:coding") == ("usecase", "coding")
+    assert ai_router.parse_requested_target("groq:qwen/qwen3-32b") == ("groq", "qwen/qwen3-32b")
+    assert ai_router.parse_requested_target("claude-sonnet-4-5-20250929") == ("claude", "claude-sonnet-4-5-20250929")
+
+    # Deterministic heuristic classifier covers coding, browsing, realtime_social, and general fallback
+    cat_code, _ = ai_router.classify_task_intent("Debug this Python traceback in Flask app.py", user_email="")
+    assert cat_code == "coding"
+    cat_web, _ = ai_router.classify_task_intent("Check latest 2026 release news online", user_email="")
+    assert cat_web == "browsing"
+    cat_social, _ = ai_router.classify_task_intent("What is trending on reddit today?", user_email="")
+    assert cat_social == "realtime_social"
+    cat_gen, _ = ai_router.classify_task_intent("hello", user_email="")
+    assert cat_gen == "general"
+
+    # Candidate ordering prefers caller BYOK provider rules and appends fallback providers
+    email = f"router_{int(time.time() * 1000)}@poly.test"
+    db.add_account(name="Router Groq", api_key="gsk_router_test_1234567890", provider="groq", owner_email=email)
+    db.add_account(name="Router Gemini", api_key="AIzaSyRouterTestKey1234567890", provider="gemini", owner_email=email)
+    cands = ai_router._get_configured_provider_candidates(["gemini", "claude", "groq"], user_email=email)
+    assert [p for p, _ in cands] == ["gemini", "groq"]
+
+
+def test_auth_pkce_session_timestamps_and_admin_rbac(flask_app):
+    from poly import auth as poly_auth
+
+    # Verify @login_required rejects spoofed/incomplete session cookies lacking timestamps
+    c = flask_app.test_client()
+    with c.session_transaction() as sess:
+        sess["user"] = {"email": "spoof@poly.test", "name": "Spoof"}
+        sess["_epoch"] = 1
+    res = c.get("/api/conversations")
+    assert res.status_code == 401
+
+    # Non-admin user cannot access admin settings or trigger DB backup
+    c_user = flask_app.test_client()
+    csrf_u = _register_and_login(c_user, f"norm_{int(time.time() * 1000)}@poly.test", "NormUser#2026!", "Normal")
+    assert c_user.post("/api/settings", headers={"X-CSRF-Token": csrf_u}, json={}).status_code == 403
+    assert c_user.post("/api/database/backup", headers={"X-CSRF-Token": csrf_u}).status_code == 403
+    assert c_user.post("/api/gateway/clients", headers={"X-CSRF-Token": csrf_u}, json={"label": "x"}).status_code == 403
+
+    # When OAuth is registered in Authlib, PKCE S256 is enforced
+    with patch.object(poly_auth.Config, "AUTH0_DOMAIN", "example.us.auth0.com"), \
+         patch.object(poly_auth.Config, "AUTH0_CLIENT_ID", "cid_test"), \
+         patch.object(poly_auth.Config, "AUTH0_CLIENT_SECRET", "csec_test"):
+        poly_auth.init_oauth(flask_app)
+        assert (poly_auth.oauth.auth0.client_kwargs or {}).get("code_challenge_method") == "S256"
+
+
+def test_gateway_scoped_key_budget_and_admin_guard(flask_app):
+    from gateway.server import gateway_app
+    from poly import db
+
+    gateway_app.config["TESTING"] = True
+    gw = gateway_app.test_client()
+
+    issued = db.create_gateway_client(label="pytest-tool", daily_limit=0.05)
+    scoped_key = issued["one_time_key"]
+    primary_key = db.get_active_gateway_key()
+
+    # Scoped keys MUST be forbidden (403) from administrative /admin/* endpoints
+    r_admin_denied = gw.get("/admin/accounts", headers={"x-api-key": scoped_key})
+    assert r_admin_denied.status_code == 403
+    r_toggle_denied = gw.post("/admin/accounts/missing/toggle", headers={"x-api-key": scoped_key})
+    assert r_toggle_denied.status_code == 403
+
+    # Primary gateway key MAY access /admin/accounts and receives only masked keys
+    r_admin_ok = gw.get("/admin/accounts", headers={"x-api-key": primary_key})
+    assert r_admin_ok.status_code == 200
+    for acc in r_admin_ok.get_json().get("accounts", []):
+        assert "api_key" not in acc
+
+    # Exceeding daily_limit for scoped key returns 429 budget error on model endpoints
+    db.log_token_usage(
+        conversation_id=None,
+        message_id=None,
+        model="claude-sonnet-4-5-20250929",
+        input_tokens=5000,
+        output_tokens=10000,
+        account_id="test",
+        account_name="Test",
+        provider="claude",
+        source="gateway",
+        client_label="pytest-tool",
+    )
+    r_budget = gw.get("/v1/models", headers={"x-api-key": scoped_key})
+    assert r_budget.status_code == 429
+
+
+def test_upload_magic_legal_routes_and_startup_validation(client, flask_app):
+    from poly import db, security
+    from poly.config import Config
+
+    # Reject empty extensions even when magic bytes start with %PDF-
+    ok_no_ext, _ = security.verify_file_magic(b"%PDF-1.7 test", "application/pdf", "document")
+    assert ok_no_ext is False
+    ok_with_ext, _ = security.verify_file_magic(b"%PDF-1.7 test", "application/pdf", "document.pdf")
+    assert ok_with_ext is True
+
+    # Legal, SEO, and Request-ID headers
+    for path in ("/", "/privacy", "/terms", "/robots.txt"):
+        r = client.get(path)
+        assert r.status_code == 200, f"{path} returned {r.status_code}"
+        assert r.headers.get("X-Request-Id")
+
+    # Migrations recorded cleanly in schema_migrations
+    conn = db.get_db_connection()
+    try:
+        rows = conn.execute("SELECT version, name FROM schema_migrations ORDER BY version").fetchall()
+        assert [int(row["version"]) for row in rows] >= [1, 2, 3]
+    finally:
+        conn.close()
+
+    # Fail-fast PUBLIC_MODE validation catches missing ALLOWED_HOSTS
+    with patch.object(Config, "PUBLIC_MODE", True), patch.object(Config, "ALLOWED_HOSTS", []):
+        issues = Config.validate_startup(strict=False)
+        assert any("ALLOWED_HOSTS" in i for i in issues)
+
+
+def test_ui_inventory_routes_and_interactive_elements_smoke(flask_app):
+    c_admin = flask_app.test_client()
+    _register_and_login(c_admin, "admin@poly.test", "AdminPass#2026!", "Workspace Admin")
+
+    landing_html = flask_app.test_client().get("/").get_data(as_text=True)
+    for token in ("poly-land-prompt-input", "poly-land-prompt-go", "poly-land-router-toggle", "/privacy", "/terms"):
+        assert token in landing_html, f"Missing {token} on landing page"
+    assert "Chrome extension" not in landing_html
+    assert "127.0.0.1:8787" not in landing_html
+
+    chat_html = c_admin.get("/chat").get_data(as_text=True)
+    for el_id in (
+        "btn-new-chat",
+        "btn-sidebar-search",
+        "btn-send",
+        "btn-stop",
+        "btn-attach",
+        "btn-export-md",
+        "chat-project-select",
+        "poly-shortcuts-modal",
+    ):
+        assert f'id="{el_id}"' in chat_html, f"Missing #{el_id} in /chat DOM"
+
+    settings_html = c_admin.get("/settings").get_data(as_text=True)
+    for el_id in (
+        "btn-save-all-settings",
+        "btn-open-add-account",
+        "btn-submit-add-acc",
+        "btn-submit-edit-acc",
+        "btn-issue-gw-client",
+        "gw-client-label",
+        "gw-client-limit",
+        "monthly-budget-input",
+        "btn-logout-all-sessions",
+        "btn-snapshot-backup",
+    ):
+        assert f'id="{el_id}"' in settings_html, f"Missing #{el_id} in /settings DOM"
+

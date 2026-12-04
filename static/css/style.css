@@ -3200,6 +3200,12 @@ code, pre, kbd {
 .poly-btn-lg { height: 40px; }
 .poly-error-panel { width: 100%; height: 100dvh; }
 .poly-error-card { text-align: center; max-width: 440px; }
+.poly-legal-card { text-align: left; max-width: 680px; padding: 32px; }
+.poly-legal-body { font-size: 14px; line-height: 1.65; color: var(--text-secondary); }
+.poly-legal-body h2 { font-size: 16px; color: var(--text-primary); margin: 18px 0 6px; }
+.poly-legal-body p { margin-bottom: 10px; }
+.poly-mt-16 { margin-top: 16px; }
+.poly-mb-12 { margin-bottom: 12px; }
 .poly-error-fox { margin-bottom: 12px; object-fit: contain; }
 .poly-error-code { font-size: 32px; font-weight: 700; margin-bottom: 6px; color: var(--accent-color); }
 .poly-error-title { font-size: 18px; font-weight: 600; margin-bottom: 10px; }

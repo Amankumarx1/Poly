@@ -133,6 +133,23 @@ def _get_pg_pool(dsn: str) -> queue.LifoQueue:
         return pool
 
 
+def close_pg_pools() -> None:
+    """Drain and close all pooled PostgreSQL connections during graceful shutdown."""
+    with _PG_POOL_LOCK:
+        pools = list(_PG_POOLS.values())
+        _PG_POOLS.clear()
+    for pool in pools:
+        while True:
+            try:
+                raw_conn = pool.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                raw_conn.close()
+            except Exception:
+                pass
+
+
 class _PgConnWrapper:
     """psycopg3 wrapper mirroring sqlite3.Connection transaction & close semantics."""
 
@@ -739,6 +756,22 @@ def _init_sqlite_schema(conn) -> None:
                             "UPDATE app_settings SET value = ? WHERE key = ?",
                             (encrypt_secret(plain_s, aad=f"setting:{skey}"), skey),
                         )
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )"""
+            )
+            for ver, m_name in (
+                (1, "core_schema"),
+                (2, "fts5_and_indexes"),
+                (3, "user_isolation_and_vault_v3"),
+            ):
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (?, ?)",
+                    (ver, m_name),
+                )
         except Exception:
             pass
         _seed_initial_data(conn)
@@ -2171,10 +2204,10 @@ def get_dashboard_stats(user_email: Optional[str] = None) -> Dict[str, Any]:
         conn.close()
 
 
-def backup_database(backup_dir: Optional[str] = None) -> str:
+def backup_database(backup_dir: Optional[str] = None, keep_backups: int = 10) -> str:
     """
-    Performs an online, consistent live SQLite backup without locking queries.
-    Returns the absolute path to the generated backup file.
+    Performs an online, consistent live SQLite backup without locking queries,
+    encrypts it at rest, and prunes older snapshots beyond `keep_backups`.
     """
     if is_postgres():
         raise RuntimeError("Live file snapshots apply to local SQLite only; managed Postgres handles point-in-time backups automatically (use Export Workspace for JSON bundles).")
@@ -2200,6 +2233,13 @@ def backup_database(backup_dir: Optional[str] = None) -> str:
         blob = encrypt_backup_bytes(raw_path.read_bytes(), aad=enc_path.name)
         enc_path.write_bytes(blob)
         restrict_file_permissions(enc_path)
+        if keep_backups > 0:
+            existing = sorted(Path(backup_dir).glob("poly_backup_*.db.enc"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for stale in existing[keep_backups:]:
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
         return str(enc_path)
     finally:
         if dst is not None:

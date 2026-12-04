@@ -7,8 +7,15 @@
   <meta name="color-scheme" content="dark light">
   <meta name="csrf-token" content="{{ csrf_token|default('', true) }}">
   <meta name="poly-base" content="{{ request.script_root|default('', true) }}">
+  <meta name="description" content="{% block meta_description %}Poly — Multi-provider personal AI workspace with intent routing, official Anthropic API pools, Projects, Knowledge search, and encrypted server-side storage.{% endblock %}">
+  <meta property="og:title" content="{% block og_title %}Poly — Personal AI Workspace{% endblock %}">
+  <meta property="og:description" content="One workspace, every AI model: intent routing across Anthropic Claude, Google Gemini, Groq, and OpenAI-compatible APIs.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="{{ url_for('static', filename='img/poly-workspace-preview.png', _external=True) }}">
+  <meta name="twitter:card" content="summary_large_image">
   <title>{% block title %}Poly — Personal AI Workspace{% endblock %}</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/poly-fox.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/poly-fox.png') }}">
   <script
     nonce="{{ csp_nonce }}">try { var t = localStorage.getItem('claude_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); if (localStorage.getItem('poly_sidebar_collapsed') === '1' && window.innerWidth > 860) document.documentElement.classList.add('poly-sidebar-collapsed'); } catch (_) { }</script>
 
