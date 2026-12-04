@@ -497,17 +497,8 @@ def knowledge_view():
 @app.route("/dashboard")
 @login_required
 def dashboard_view():
-    user = get_current_user()
-    admin = is_admin_user(user)
-    try:
-        if admin:
-            claude_manager.sync_all_claude_5h_windows(max_age_secs=90)
-        else:
-            claude_manager.sync_all_claude_5h_windows(max_age_secs=90, owner_email=user["email"], include_shared=False)
-    except Exception:
-        pass
-    stats = db.get_dashboard_stats(user_email=None if admin else user["email"])
-    return render_template("dashboard.html", stats=stats)
+    """Canonical usage analytics live in Settings -> Usage; redirect cleanly to preserve bookmarks."""
+    return redirect(url_for("settings_view") + "#usage-section")
 
 
 # ==========================================

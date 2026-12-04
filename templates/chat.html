@@ -344,30 +344,6 @@
     </div>
   </main>
 </div>
-
-<!-- Rename Modal -->
-<div class="modal-overlay poly-hidden" id="rename-modal" role="dialog" aria-modal="true"
-  aria-labelledby="rename-modal-title">
-  <div class="modal-box">
-    <div class="modal-header">
-      <h3 id="rename-modal-title">Rename conversation</h3>
-      <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="rename-modal"
-        aria-label="Close modal">&times;</button>
-    </div>
-    <div class="modal-body">
-      <div class="form-group poly-mb-0">
-        <label class="form-label" for="rename-input">Conversation title</label>
-        <input type="text" id="rename-input" class="form-input" maxlength="60" placeholder="Enter conversation title">
-      </div>
-      <input type="hidden" id="rename-conv-id">
-    </div>
-    <div class="modal-footer">
-      <button type="button" class="btn btn-secondary" data-poly-click="hideEl"
-        data-target="rename-modal">Cancel</button>
-      <button type="button" class="btn btn-primary" id="btn-save-conv-rename">Save</button>
-    </div>
-  </div>
-</div>
 {% endblock %}
 
 {% block scripts %}

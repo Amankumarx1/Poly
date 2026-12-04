@@ -116,7 +116,7 @@
 
     function usePromptInChat(text) {
       localStorage.setItem('poly_pending_prompt', text);
-      window.location.href = window.polyUrl ? window.polyUrl('/chat?new=1') : '/chat?new=1';
+      window.location.href = window.polyUrl('/chat?new=1');
     }
 
     function openPromptModal() {

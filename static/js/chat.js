@@ -1,13 +1,11 @@
 /**
  * Poly AI Workspace - Main Frontend Controller
  * Hand-written Vanilla JavaScript with SSE streaming, Marked.js, Highlight.js,
- * file/PDF upload staging, multi-account pooling (4 Chrome profiles), and budget guardrails.
+ * file/PDF upload staging, multi-account pooling, and budget guardrails.
  */
 
 (function () {
   'use strict';
-
-  window.__polyChatHandlesSidebar = true;
 
   // DOM Elements
   const elements = {
@@ -39,9 +37,6 @@
     systemPromptInput: document.getElementById('system-prompt-input'),
     btnSaveSystemPrompt: document.getElementById('btn-save-system-prompt'),
     systemPromptIndicator: document.getElementById('system-prompt-indicator'),
-    renameModal: document.getElementById('rename-modal'),
-    renameInput: document.getElementById('rename-input'),
-    renameConvId: document.getElementById('rename-conv-id'),
   };
 
   // State Management
@@ -250,7 +245,7 @@
         scrollToBottom();
         return;
       }
-      window.location.href = window.polyUrl ? window.polyUrl('/chat?new=1') : '/chat?new=1';
+      window.location.href = window.polyUrl('/chat?new=1');
     });
 
     if (elements.accountSelect) {
@@ -343,32 +338,7 @@
       }
     }
 
-    if (elements.convSearch) {
-      elements.convSearch.addEventListener('input', debounce(filterConversations, 250));
-    }
-
-    elements.btnToggleSystemPrompt.addEventListener('click', () => {
-      const isHidden = elements.systemPromptDrawer.classList.contains('poly-hidden') || elements.systemPromptDrawer.style.display === 'none';
-      elements.systemPromptDrawer.classList.toggle('poly-hidden', !isHidden);
-      elements.systemPromptDrawer.style.display = isHidden ? 'block' : 'none';
-      elements.btnToggleSystemPrompt.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
-      if (isHidden && elements.systemPromptInput) elements.systemPromptInput.focus();
-    });
-    elements.btnCloseSystemPrompt.addEventListener('click', () => {
-      elements.systemPromptDrawer.classList.add('poly-hidden');
-      elements.systemPromptDrawer.style.display = 'none';
-      elements.btnToggleSystemPrompt.setAttribute('aria-expanded', 'false');
-      elements.btnToggleSystemPrompt.focus();
-    });
     elements.btnSaveSystemPrompt.addEventListener('click', handleSaveSystemPrompt);
-    if (elements.renameInput) {
-      elements.renameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          window.saveConversationRename();
-        }
-      });
-    }
 
     const scrollBtn = document.getElementById('btn-scroll-bottom');
     if (elements.messagesContainer && scrollBtn) {
@@ -700,7 +670,7 @@
         const initData = await initRes.json();
         if (!state.conversationId && initData.conversation_id) {
           state.conversationId = initData.conversation_id;
-          const nextChatUrl = window.polyUrl ? window.polyUrl(`/chat?c=${state.conversationId}`) : `/chat?c=${state.conversationId}`;
+          const nextChatUrl = window.polyUrl(`/chat?c=${state.conversationId}`);
           history.pushState(null, '', nextChatUrl);
           refreshSidebarConversations();
         }
@@ -800,7 +770,7 @@
         }
         if (!state.conversationId && event.conversation_id) {
           state.conversationId = event.conversation_id;
-          const nextChatUrl = window.polyUrl ? window.polyUrl(`/chat?c=${event.conversation_id}`) : `/chat?c=${event.conversation_id}`;
+          const nextChatUrl = window.polyUrl(`/chat?c=${event.conversation_id}`);
           history.pushState(null, '', nextChatUrl);
           refreshSidebarConversations();
         }
@@ -1217,7 +1187,7 @@
       showNoticeBanner('Send a message first to create a conversation to export.');
       return;
     }
-    window.location.href = window.polyUrl ? window.polyUrl(`/api/conversations/${encodeURIComponent(state.conversationId)}/export`) : `/api/conversations/${encodeURIComponent(state.conversationId)}/export`;
+    window.location.href = window.polyUrl(`/api/conversations/${encodeURIComponent(state.conversationId)}/export`);
   };
 
   window.pickCompareWinner = async function (keepMsgId, btnEl) {
@@ -1386,69 +1356,6 @@
     }, 10);
   };
 
-  window.promptRenameConversation = function (convId, currentTitle) {
-    elements.renameConvId.value = convId;
-    elements.renameInput.value = currentTitle;
-    if (window.PolyUI) window.PolyUI.openModal(elements.renameModal);
-    else elements.renameModal.style.display = 'flex';
-    elements.renameInput.focus();
-  };
-
-  window.closeRenameModal = function () {
-    if (window.PolyUI) window.PolyUI.closeModal(elements.renameModal);
-    else elements.renameModal.style.display = 'none';
-  };
-
-  window.saveConversationRename = async function () {
-    const convId = elements.renameConvId.value;
-    const newTitle = elements.renameInput.value.trim();
-    if (!newTitle) return;
-
-    try {
-      const res = await fetch(`/api/conversations/${convId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: newTitle }),
-      });
-
-      if (res.ok) {
-        closeRenameModal();
-        if (state.conversationId === convId) {
-          elements.chatTitle.textContent = newTitle;
-        }
-        if (window.PolyUI) window.PolyUI.toast('Conversation renamed.', 'success', 2200);
-        refreshSidebarConversations();
-      }
-    } catch (err) {
-      if (window.PolyUI) window.PolyUI.toast('Failed to rename conversation: ' + err.message, 'error');
-    }
-  };
-
-  window.confirmDeleteConversation = async function (convId) {
-    const ok = window.PolyUI
-      ? await window.PolyUI.confirm({
-          title: 'Delete conversation?',
-          message: 'This will permanently delete the selected conversation and its messages.',
-          confirmText: 'Delete',
-          dangerous: true,
-        })
-      : false;
-    if (!ok) return;
-    try {
-      const res = await fetch(`/api/conversations/${convId}`, { method: 'DELETE' });
-      if (res.ok) {
-        if (state.conversationId === convId) {
-          window.location.href = window.polyUrl ? window.polyUrl('/chat') : '/chat';
-        } else {
-          if (window.PolyUI) window.PolyUI.toast('Conversation deleted.', 'success', 2200);
-          refreshSidebarConversations();
-        }
-      }
-    } catch (err) {
-      if (window.PolyUI) window.PolyUI.toast('Failed to delete conversation: ' + err.message, 'error');
-    }
-  };
-
   async function refreshSidebarConversations() {
     try {
       const res = await fetch('/api/conversations');
@@ -1461,14 +1368,14 @@
 
   function renderSidebarList(convs) {
     if (!convs.length) {
-      elements.convList.innerHTML = '<div class="conv-empty text-muted">No conversations yet.</div>';
+      elements.convList.innerHTML = '<div class="conv-empty text-muted">No conversations yet. Start one!</div>';
       return;
     }
 
     elements.convList.innerHTML = convs
       .map(
         (c) => {
-          const cUrl = window.polyUrl ? window.polyUrl(`/chat?c=${encodeURIComponent(c.id)}`) : `/chat?c=${encodeURIComponent(c.id)}`;
+          const cUrl = window.polyUrl(`/chat?c=${encodeURIComponent(c.id)}`);
           return `
         <div class="conv-item ${c.id === state.conversationId ? 'active' : ''}" data-id="${escapeHtml(c.id)}">
           <a href="${escapeHtml(cUrl)}" class="conv-link">
@@ -1484,32 +1391,6 @@
         }
       )
       .join('');
-  }
-
-  function filterConversations() {
-    if (!elements.convSearch || !elements.convList) return;
-    const q = elements.convSearch.value.trim().toLowerCase();
-    const items = elements.convList.querySelectorAll('.conv-item');
-    let shown = 0;
-    items.forEach((item) => {
-      const title = item.querySelector('.conv-title').textContent.toLowerCase();
-      const match = title.includes(q);
-      item.classList.toggle('poly-hidden', !match);
-      if (match) shown += 1;
-    });
-    let noMatch = elements.convList.querySelector('.conv-search-empty');
-    if (items.length && shown === 0) {
-      if (!noMatch) {
-        noMatch = document.createElement('div');
-        noMatch.className = 'conv-empty conv-search-empty text-muted';
-        noMatch.textContent = 'No matching chats.';
-        elements.convList.appendChild(noMatch);
-      }
-      noMatch.classList.remove('poly-hidden');
-    } else if (noMatch) {
-      noMatch.classList.add('poly-hidden');
-    }
-    if (window.PolyUI && window.PolyUI.announceFilter) window.PolyUI.announceFilter(shown, items.length, 'chats');
   }
 
   async function handleSaveSystemPrompt() {
@@ -1544,21 +1425,13 @@
   }
 
   function escapeHtml(str) {
-    if (!str) return '';
-    return str
+    if (str === null || str === undefined) return '';
+    return String(str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
-  }
-
-  function debounce(func, wait) {
-    let timeout;
-    return function (...args) {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => func.apply(this, args), wait);
-    };
   }
 
   // Event delegation for CSP-strict UI interactions (zero inline onclick)
@@ -1588,12 +1461,7 @@
       const mid = editMsgBtn.dataset.id || (editMsgBtn.closest('.message-row') && editMsgBtn.closest('.message-row').getAttribute('data-id'));
       return window.editUserMessage(mid, editMsgBtn);
     }
-    const renameConvBtn = t.closest('.btn-rename');
-    if (renameConvBtn) return window.promptRenameConversation(renameConvBtn.dataset.id, renameConvBtn.dataset.title);
-    const delConvBtn = t.closest('.btn-delete');
-    if (delConvBtn) return window.confirmDeleteConversation(delConvBtn.dataset.id);
     if (t.closest('#btn-export-md')) return window.exportActiveConversation();
-    if (t.closest('#btn-save-conv-rename')) return window.saveConversationRename();
   });
 
   document.addEventListener('DOMContentLoaded', init);

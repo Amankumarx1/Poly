@@ -103,23 +103,29 @@
         setTimeout(() => r.classList.remove('poly-theme-animating'), 280);
       }
 
-      window.toggleTheme = function () {
-        const root = document.documentElement;
-        const current = root.getAttribute('data-theme');
-        const next = current === 'dark' ? 'light' : 'dark';
-        applyThemeToDoc(document, next);
-        localStorage.setItem('claude_theme', next);
-        updateHljsTheme(next);
+      function setTheme(next, showToast) {
+        const t = next === 'light' ? 'light' : 'dark';
+        applyThemeToDoc(document, t);
+        localStorage.setItem('claude_theme', t);
+        updateHljsTheme(t);
         try {
           if (window.parent && window.parent !== window && window.parent.location.origin === window.location.origin) {
-            applyThemeToDoc(window.parent.document, next);
+            applyThemeToDoc(window.parent.document, t);
           }
           const sf = document.getElementById('poly-settings-frame');
           if (sf && sf.contentWindow && sf.contentWindow.document) {
-            applyThemeToDoc(sf.contentWindow.document, next);
+            applyThemeToDoc(sf.contentWindow.document, t);
           }
         } catch (_) {}
-        document.dispatchEvent(new CustomEvent('poly-theme-change', { detail: { theme: next } }));
+        document.dispatchEvent(new CustomEvent('poly-theme-change', { detail: { theme: t } }));
+        if (showToast) {
+          toast(`Theme switched to ${t === 'light' ? 'Light Studio' : 'Obsidian Dark'}`, 'info', 2200);
+        }
+      }
+
+      window.toggleTheme = function () {
+        const current = document.documentElement.getAttribute('data-theme');
+        setTheme(current === 'dark' ? 'light' : 'dark', false);
       };
 
       function updateHljsTheme(theme) {
@@ -445,7 +451,7 @@
 
         const sbSearch = document.getElementById('conv-search');
         const sbList = document.getElementById('conversation-list');
-        if (sbSearch && sbList && !window.__polyChatHandlesSidebar) {
+        if (sbSearch && sbList) {
           let sbTimer = null;
           sbSearch.addEventListener('input', () => {
             clearTimeout(sbTimer);
@@ -479,7 +485,7 @@
       });
 
       document.addEventListener('click', function (e) {
-        if (!window.__polyChatHandlesSidebar && e.target && e.target.closest) {
+        if (e.target && e.target.closest) {
           const convListEl = document.getElementById('conversation-list');
           const renameBtn = convListEl && convListEl.contains(e.target) ? e.target.closest('.btn-rename') : null;
           if (renameBtn) {
@@ -501,6 +507,10 @@
                     const titleNode = row && row.querySelector('.conv-title');
                     if (titleNode) titleNode.textContent = trimmed;
                     renameBtn.dataset.title = trimmed;
+                    if (window.APP_CONFIG && window.APP_CONFIG.activeConvId === cid) {
+                      const activeTitleEl = document.getElementById('current-chat-title');
+                      if (activeTitleEl) activeTitleEl.textContent = trimmed;
+                    }
                     toast('Conversation renamed.', 'success', 2200);
                   } catch (err) {
                     toast(err.message || 'Rename failed.', 'error');
@@ -519,6 +529,10 @@
                   try {
                     const res = await fetch(`/api/conversations/${encodeURIComponent(cid)}`, { method: 'DELETE' });
                     if (!res.ok) throw new Error('Failed to delete conversation');
+                    if (window.APP_CONFIG && window.APP_CONFIG.activeConvId === cid) {
+                      window.location.href = window.polyUrl('/chat');
+                      return;
+                    }
                     const row = delBtn.closest('.conv-item');
                     if (row) row.remove();
                     if (convListEl && !convListEl.querySelector('.conv-item')) {
@@ -666,21 +680,7 @@
             setVisible(tgt, false);
           }
         } else if (act === 'setTheme') {
-          const t = actionEl.dataset.theme === 'light' ? 'light' : 'dark';
-          applyThemeToDoc(document, t);
-          localStorage.setItem('claude_theme', t);
-          updateHljsTheme(t);
-          try {
-            if (window.parent && window.parent !== window && window.parent.location.origin === window.location.origin) {
-              applyThemeToDoc(window.parent.document, t);
-            }
-            const sf = document.getElementById('poly-settings-frame');
-            if (sf && sf.contentWindow && sf.contentWindow.document) {
-              applyThemeToDoc(sf.contentWindow.document, t);
-            }
-          } catch (_) {}
-          document.dispatchEvent(new CustomEvent('poly-theme-change', { detail: { theme: t } }));
-          toast(`Theme switched to ${t === 'light' ? 'Light Studio' : 'Obsidian Dark'}`, 'info', 2200);
+          setTheme(actionEl.dataset.theme === 'light' ? 'light' : 'dark', true);
         } else if (act === 'copyText') {
           const val = actionEl.dataset.copyText || '';
           const toastMsg = actionEl.dataset.copyToast || '';

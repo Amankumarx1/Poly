@@ -6,7 +6,7 @@
   'use strict';
 
   const TABS = ['all', 'chats', 'projects', 'prompts', 'knowledge'];
-  const _spUrl = (p) => (window.polyUrl ? window.polyUrl(p) : p);
+  const _spUrl = window.polyUrl;
   const PAGE_ROUTES = {
     all: null,
     chats: null,

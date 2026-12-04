@@ -69,7 +69,7 @@
         localStorage.setItem('poly_pending_prompt', val);
       } catch (_) {}
     }
-    const fallbackChat = window.polyUrl ? window.polyUrl('/chat') : '/chat';
+    const fallbackChat = window.polyUrl('/chat');
     const targetUrl = (promptGoBtn && promptGoBtn.dataset.chatUrl) || fallbackChat;
     window.location.href = targetUrl;
   }

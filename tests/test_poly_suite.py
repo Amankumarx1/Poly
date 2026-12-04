@@ -72,7 +72,7 @@ def test_health_endpoints(client, flask_app):
 def test_csp_headers_and_static_js(client):
     csrf = _register_and_login(client, "cspcheck@poly.test", "StrongPass#2026!", "CSP Check")
     assert csrf
-    for path in ("/chat", "/settings", "/projects", "/prompts", "/knowledge", "/dashboard"):
+    for path in ("/chat", "/settings", "/projects", "/prompts", "/knowledge"):
         resp = client.get(path)
         assert resp.status_code == 200, f"{path} returned {resp.status_code}"
         csp = resp.headers.get("Content-Security-Policy", "")
@@ -81,6 +81,11 @@ def test_csp_headers_and_static_js(client):
         html = resp.get_data(as_text=True)
         assert not re.search(r'\sonclick\s*=', html, re.I), f"Inline onclick found on {path}"
         assert not re.search(r'\sstyle\s*=', html, re.I), f"Inline style= attribute found on {path}"
+
+    # /dashboard consolidates into /settings#usage-section via redirect
+    dash = client.get("/dashboard", follow_redirects=False)
+    assert dash.status_code in (301, 302)
+    assert "/settings#usage-section" in (dash.headers.get("Location") or "")
 
     for js_path in (
         "/static/js/chat.js",
