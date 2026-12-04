@@ -115,11 +115,8 @@
 
         <div id="poly-google-setup-panel" class="poly-oauth-setup-box poly-hidden">
           <p class="poly-oauth-setup-desc">
-            Add <code>AUTH0_DOMAIN</code>, <code>AUTH0_CLIENT_ID</code>, and <code>AUTH0_CLIENT_SECRET</code> in environment variables and register callback:
+            Google Single Sign-On has not been enabled on this workspace yet. Ask your workspace administrator to configure OIDC sign-in, or use an email/password account below.
           </p>
-          <div class="poly-oauth-setup-code">
-            <code>{{ url_for('auth.auth0_callback', _external=True) }}</code>
-          </div>
         </div>
         {% endif %}
 
@@ -204,9 +201,9 @@
           {% if email_reset_configured %}
           We will email you a single-use 30-minute link to reset your password.
           {% elif auth0_configured %}
-          Email reset links require <code>RESEND_API_KEY</code> or SMTP env vars; Google / Auth0 users can also reset via Universal Login.
+          Automated password reset emails are not enabled on this deployment. Google / Auth0 users can reset via Universal Login, or ask your workspace administrator for a local reset.
           {% else %}
-          Configure <code>RESEND_API_KEY</code> or SMTP env vars to send reset emails (or inspect the localhost server log during local development).
+          Automated password reset emails are not configured on this deployment. Ask your workspace administrator to reset your local account or enable outbound email.
           {% endif %}
         </div>
         {% if auth0_configured %}

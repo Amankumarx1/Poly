@@ -661,8 +661,9 @@ def verify_password_reset_token(token: str) -> Tuple[bool, Optional[str], str]:
     try:
         payload_b64, sig_b64 = raw.split(".", 1)
         expected_sig = hmac.new(_password_reset_signing_key(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+        expected_sig_b64 = _b64u_encode(expected_sig)
         got_sig = _b64u_decode(sig_b64)
-        if not hmac.compare_digest(expected_sig, got_sig):
+        if not hmac.compare_digest(expected_sig, got_sig) or not hmac.compare_digest(expected_sig_b64, sig_b64):
             return False, None, "Invalid or tampered password reset link."
         data = json.loads(_b64u_decode(payload_b64).decode("utf-8"))
         email = str(data.get("e") or "").strip().lower()

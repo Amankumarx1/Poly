@@ -12,7 +12,7 @@
           <span class="poly-hz-faq-plus" aria-hidden="true">+</span>
         </button>
         <div id="faq-ans-1" class="poly-hz-faq-answer">
-          Poly is a private, local-first multi-provider AI workspace combining Claude, Gemini, Groq, OpenAI-compatible endpoints, Projects, FTS5 Knowledge search, and a unified local gateway.
+          Poly is a private multi-provider AI workspace combining Claude, Gemini, Groq, OpenAI-compatible endpoints, Projects, Knowledge search, and a local developer gateway.
         </div>
       </div>
 
@@ -28,11 +28,11 @@
 
       <div class="poly-hz-faq-item">
         <button type="button" class="poly-hz-faq-trigger" data-faq-toggle aria-expanded="false" aria-controls="faq-ans-3">
-          <span>How are API keys and session cookies secured?</span>
+          <span>How are API keys secured?</span>
           <span class="poly-hz-faq-plus" aria-hidden="true">+</span>
         </button>
         <div id="faq-ans-3" class="poly-hz-faq-answer poly-hidden">
-          API keys and session cookies are encrypted locally with AES-256-GCM AEAD (<code>enc::v3::</code>) bound to context AAD, sealed via DPAPI on Windows hosts, and omitted from workspace exports and logs.
+          Official API keys stay strictly server-side, encrypted at rest with AES-256-GCM, masked in every interface, and omitted from exports and server logs.
         </div>
       </div>
 
@@ -42,7 +42,7 @@
           <span class="poly-hz-faq-plus" aria-hidden="true">+</span>
         </button>
         <div id="faq-ans-4" class="poly-hz-faq-answer poly-hidden">
-          Yes. Poly supports Google login via Auth0 OpenID Connect, direct Google OAuth, scrypt-hashed local accounts, and loopback development mode on localhost.
+          Yes. Poly supports Google login via Auth0 OpenID Connect, direct Google OAuth, and local workspace accounts.
         </div>
       </div>
     </div>

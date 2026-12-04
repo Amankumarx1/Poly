@@ -276,7 +276,27 @@
     if (projectSelect) {
       projectSelect.addEventListener('change', (e) => {
         const nextPid = e.target.value || '';
+        const chosenText = e.target.selectedOptions && e.target.selectedOptions[0] ? e.target.selectedOptions[0].textContent : '';
         if (window.APP_CONFIG) window.APP_CONFIG.projectId = nextPid;
+        const headerLeft = document.querySelector('.poly-chat-topbar-left');
+        if (headerLeft) {
+          let projBadge = headerLeft.querySelector('#chat-header-project-badge') || headerLeft.querySelector('a.badge-provider');
+          if (!nextPid) {
+            if (projBadge) projBadge.remove();
+          } else {
+            if (!projBadge) {
+              projBadge = document.createElement('a');
+              projBadge.id = 'chat-header-project-badge';
+              projBadge.href = window.polyUrl('/projects');
+              projBadge.setAttribute('data-poly-click', 'openSpotlight');
+              projBadge.setAttribute('data-spotlight-tab', 'projects');
+              projBadge.className = 'badge badge-provider poly-no-underline';
+              const metaLine = headerLeft.querySelector('.poly-chat-meta-line');
+              headerLeft.insertBefore(projBadge, metaLine || null);
+            }
+            projBadge.textContent = chosenText;
+          }
+        }
         if (state.conversationId) {
           fetch(`/api/conversations/${state.conversationId}`, {
             method: 'PATCH',
@@ -285,6 +305,24 @@
           });
         }
       });
+    }
+
+    if (elements.modelSelect && !state.conversationId) {
+      try {
+        const pendingRouter = localStorage.getItem('poly_pending_router');
+        if (pendingRouter === 'manual') {
+          localStorage.removeItem('poly_pending_router');
+          const manualOpt = Array.from(elements.modelSelect.options).find(
+            (o) => o.value && o.value !== 'auto' && !o.value.startsWith('usecase:')
+          );
+          if (manualOpt) {
+            elements.modelSelect.value = manualOpt.value;
+            state.selectedModel = manualOpt.value;
+          }
+        } else if (pendingRouter === 'auto') {
+          localStorage.removeItem('poly_pending_router');
+        }
+      } catch (_) {}
     }
 
     elements.modelSelect.addEventListener('change', (e) => {

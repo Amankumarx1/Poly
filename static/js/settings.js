@@ -432,7 +432,7 @@
         const row = tbody ? tbody.querySelector(`tr[data-id="${CSS.escape(id)}"]`) : null;
         if (row) row.remove();
         if (tbody && !tbody.querySelector('tr[data-id]')) {
-          tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted poly-p-24">No AI accounts connected yet. Add Gemini, Groq, OpenRouter, Grok, ChatGPT, or sync Chrome profiles.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted poly-p-24">No AI accounts connected yet. Add Anthropic Claude, Gemini, Groq, OpenRouter, Grok, or OpenAI API keys above.</td></tr>';
         }
         window.PolyUI.toast('Account removed.', 'success', 2200);
       } else {
@@ -473,6 +473,12 @@
   }
 
   async function saveAllSettings() {
+    const saveBtn = document.getElementById('btn-save-all-settings');
+    const origSaveText = saveBtn ? saveBtn.textContent : 'Save changes';
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+    }
     const budgetInputEl = document.getElementById('monthly-budget-input');
     const monthlyBudget = budgetInputEl ? (parseFloat(budgetInputEl.value) || 0) : 0;
     const cachingEl = document.getElementById('prompt-caching-toggle');
@@ -530,16 +536,24 @@
         body: JSON.stringify(payload)
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         settingsDirty = false;
         window.PolyUI.toast('Settings saved successfully!', 'success', 2000);
         setTimeout(() => window.location.reload(), 650);
       } else {
         window.PolyUI.toast(data.error || 'Unknown error saving settings', 'error');
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = origSaveText;
+        }
       }
     } catch (err) {
       window.PolyUI.toast('Error saving settings: ' + err.message, 'error');
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = origSaveText;
+      }
     }
   }
 
@@ -582,7 +596,8 @@
         code.textContent = client.key_preview || '';
         const cap = document.createElement('span');
         cap.className = 'text-muted poly-text-12';
-        cap.textContent = 'Unlimited';
+        const dLim = Number(client.daily_limit || daily_limit || 0);
+        cap.textContent = dLim > 0 ? `$${dLim.toFixed(2)}/day` : 'Unlimited';
         left.append(strong, code, cap);
         const right = document.createElement('div');
         right.className = 'poly-row-gap-10-wrap';

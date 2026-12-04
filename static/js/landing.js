@@ -64,11 +64,12 @@
 
   function launchWorkspaceWithPrompt(explicitText) {
     const val = (explicitText !== undefined ? explicitText : (promptInput ? promptInput.value : '')).trim();
-    if (val) {
-      try {
+    try {
+      localStorage.setItem('poly_pending_router', smartRouterOn ? 'auto' : 'manual');
+      if (val) {
         localStorage.setItem('poly_pending_prompt', val);
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
     const fallbackChat = window.polyUrl('/chat');
     const targetUrl = (promptGoBtn && promptGoBtn.dataset.chatUrl) || fallbackChat;
     window.location.href = targetUrl;
@@ -168,9 +169,16 @@
     syncScrollState();
   }
 
-  // IntersectionObserver scroll reveal
+  // Low-end device / reduced-motion detection + IntersectionObserver scroll reveal
   const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (prefersReduced || typeof IntersectionObserver === 'undefined') {
+  const lowHardware = (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) ||
+    (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
+    Boolean(navigator.connection && navigator.connection.saveData);
+  const lowPowerMode = prefersReduced || lowHardware;
+  if (lowPowerMode) {
+    document.documentElement.classList.add('poly-low-power');
+  }
+  if (lowPowerMode || typeof IntersectionObserver === 'undefined') {
     revealEls.forEach(function (el) { el.classList.add('is-visible'); });
   } else if (revealEls.length) {
     const observer = new IntersectionObserver(function (entries) {

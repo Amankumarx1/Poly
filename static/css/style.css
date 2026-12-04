@@ -5731,7 +5731,6 @@ html.poly-sidebar-animating .poly-sidebar {
   .workspace-scroll,
   .modal-box,
   .poly-cmd-dialog,
-  .chrome-launcher-menu,
   .switch-ai-menu,
   .poly-msg-enter,
   .poly-thinking-dots i {
@@ -5742,4 +5741,21 @@ html.poly-sidebar-animating .poly-sidebar {
     opacity: 1 !important;
     transform: none !important;
   }
+}
+
+html.poly-low-power *,
+html.poly-low-power *::before,
+html.poly-low-power *::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+
+html.poly-low-power .poly-hz-hero-aurora,
+html.poly-low-power .poly-hz-visual-glow {
+  display: none !important;
+}
+
+html.poly-low-power [data-reveal] {
+  opacity: 1 !important;
+  transform: none !important;
 }

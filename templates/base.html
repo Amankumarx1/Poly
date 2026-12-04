@@ -737,8 +737,31 @@
 
         const isMod = e.ctrlKey || e.metaKey;
         const activeTag = document.activeElement ? document.activeElement.tagName : '';
-        const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-        if (isMod && e.key.toLowerCase() === 'b' && window.innerWidth > 860) {
+        const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || (document.activeElement && document.activeElement.isContentEditable);
+        const hasOpenModal = Array.from(document.querySelectorAll('.modal-overlay:not(.poly-hidden)')).some(m => m.style.display !== 'none');
+        if (isMod && e.key.toLowerCase() === 'k') {
+          const spotlight = document.getElementById('poly-spotlight-modal');
+          if (spotlight) {
+            e.preventDefault();
+            if (spotlight.classList.contains('poly-hidden')) openModal(spotlight);
+            const spInp = document.getElementById('poly-spotlight-input');
+            if (spInp) setTimeout(() => spInp.focus(), 20);
+          }
+        } else if (!isMod && e.key === '/' && !isTyping && !hasOpenModal) {
+          const spotlight = document.getElementById('poly-spotlight-modal');
+          if (spotlight) {
+            e.preventDefault();
+            openModal(spotlight);
+            const spInp = document.getElementById('poly-spotlight-input');
+            if (spInp) setTimeout(() => spInp.focus(), 20);
+          }
+        } else if (!isMod && e.key === '?' && !isTyping && !hasOpenModal) {
+          const scModal = document.getElementById('poly-shortcuts-modal');
+          if (scModal) {
+            e.preventDefault();
+            openModal(scModal);
+          }
+        } else if (isMod && e.key.toLowerCase() === 'b' && window.innerWidth > 860) {
           const sb = document.getElementById('sidebar');
           if (sb) {
             e.preventDefault();
@@ -877,6 +900,30 @@
       <div class="modal-footer">
         <button type="button" id="poly-prompt-cancel" class="btn btn-secondary">Cancel</button>
         <button type="button" id="poly-prompt-ok" class="btn btn-primary">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="poly-shortcuts-modal" class="modal-overlay poly-hidden" role="dialog" aria-modal="true"
+    aria-labelledby="poly-shortcuts-title">
+    <div class="modal-box poly-modal-md">
+      <div class="modal-header">
+        <h3 id="poly-shortcuts-title">Keyboard Shortcuts</h3>
+        <button type="button" class="btn-close-sm" data-poly-click="hideEl" data-target="poly-shortcuts-modal"
+          aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="poly-col-gap-8">
+          <div class="poly-row-between-wrap"><span>Quick Search / Palette</span><code>Ctrl+K or /</code></div>
+          <div class="poly-row-between-wrap"><span>New Conversation</span><code>Ctrl+N</code></div>
+          <div class="poly-row-between-wrap"><span>Toggle Sidebar</span><code>Ctrl+B</code></div>
+          <div class="poly-row-between-wrap"><span>Send Message / Newline</span><code>Enter / Shift+Enter</code></div>
+          <div class="poly-row-between-wrap"><span>Stop Generation / Close Dialog</span><code>Esc</code></div>
+          <div class="poly-row-between-wrap"><span>Keyboard Shortcuts Help</span><code>?</code></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-poly-click="hideEl" data-target="poly-shortcuts-modal">Done</button>
       </div>
     </div>
   </div>

@@ -4,7 +4,7 @@
     <!-- Column 1: Intro -->
     <div class="poly-hz-bento-card poly-hz-bento-intro">
       <h2>Simple setup for local or cloud.</h2>
-      <p>Run privately on localhost with Chrome sync, or host publicly with Auth0 Google OIDC. No subscription lock-in.</p>
+      <p>Run privately on your workstation or host in the cloud with Auth0 Google OIDC. No subscription lock-in.</p>
       <div class="poly-hz-provider-mini">
         <span>Anthropic Claude</span> &middot;
         <span>Google Gemini</span> &middot;
@@ -19,10 +19,10 @@
       <h3>Local Workspace</h3>
       <div class="poly-hz-mode-tag">BYOK<span> / Self-Hosted</span></div>
       <ul class="poly-hz-bento-list">
-        <li>Chrome Extension 1-click session sync</li>
-        <li>5-hour account pool &amp; health cooldowns</li>
-        <li>Local API Gateway on <code>127.0.0.1:8787</code></li>
-        <li>Persistent SQLite + FTS5 Knowledge</li>
+        <li>Official multi-key pool management</li>
+        <li>5-hour quota pool &amp; health cooldowns</li>
+        <li>Local API Gateway for editor integrations</li>
+        <li>Persistent full-text Knowledge search</li>
       </ul>
       <a href="{{ url_for('chat_view') }}" class="poly-hz-bento-btn">Launch Workspace</a>
     </div>
@@ -34,9 +34,9 @@
       <div class="poly-hz-mode-tag">Zero Trust<span> / Multi-User</span></div>
       <ul class="poly-hz-bento-list">
         <li>Google sign-in via Auth0 OpenID Connect</li>
-        <li>Email/Password local accounts (scrypt)</li>
-        <li><code>ALLOWED_EMAILS</code> allowlist &amp; RBAC</li>
-        <li>AES-256-GCM vault &amp; strict nonce CSP</li>
+        <li>Isolated per-user accounts &amp; workspaces</li>
+        <li>Role-based access control &amp; spend caps</li>
+        <li>Encrypted credential vault &amp; strict CSP</li>
       </ul>
       <a href="{{ url_for('auth.login') }}" class="poly-hz-bento-btn">Sign in to Poly</a>
     </div>
