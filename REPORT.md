@@ -14,7 +14,7 @@ Baseline Commit: `e3ef71e` -> Final Branch State: Phase 1–5 Complete (`main`)
 | **Phase 2** | Wired broken buttons, shortcuts, double-submit guards, public disclosures | `70a2048` | `compileall` + `node --check` + 7 `pytest` tests passed |
 | **Phase 3** | Gateway admin/budget isolation, PKCE `S256`, upload/session/Docker hardening | `4b2d1c6` | `pip check` + `compileall` + 7 `pytest` tests passed |
 | **Phase 4** | Startup validation, migrations, graceful shutdown, SEO/legal pages, 12-test suite | `4ff056d` | `pip check` + `compileall` + `node --check` + 12 `pytest` tests passed |
-| **Phase 5** | Full local daemon restart, end-to-end verification, `REPORT.md` & deployment | Final commit | `12 passed in 6.87s` + live local/remote verification |
+| **Phase 5** | Full local daemon restart, end-to-end verification, `REPORT.md` & deployment | Final commit | `12 passed` + live local & Vercel HTTP 200 verification |
 
 ---
 
@@ -78,7 +78,7 @@ Baseline Commit: `e3ef71e` -> Final Branch State: Phase 1–5 Complete (`main`)
 
 ## 6. Production Readiness Additions (Phase 4)
 
-- **Startup Fail-Fast Validation:** Added `Config.validate_startup(strict=...)` checking secret key length/placeholders, `ALLOWED_HOSTS`, `VAULT_MASTER_KEY`, and `DATABASE_URL` when running in `PUBLIC_MODE=true`.
+- **Startup Validation (`Config.validate_startup`):** Logs startup warnings when `PUBLIC_MODE=true` is missing `ALLOWED_HOSTS`, `VAULT_MASTER_KEY`, or serverless `DATABASE_URL`, and fails fast with `RuntimeError` when `STRICT_STARTUP_VALIDATION=true` (kept opt-in so existing deployments without `DATABASE_URL`/`ALLOWED_HOSTS` remain reachable).
 - **Observability & Graceful Shutdown:** Added `X-Request-Id` header propagation, optional JSON logging (`LOG_FORMAT=json`), sanitized `ERROR_MONITOR_WEBHOOK_URL` hook, and `SIGTERM`/`SIGINT`/`atexit` hooks closing `claude_manager.close_all()` and `db.close_pg_pools()`.
 - **Database Migrations & Retention:** Added versioned `schema_migrations` tracking in `db.init_db()` (`1: core_schema`, `2: fts5_and_indexes`, `3: user_isolation_and_vault_v3`) and encrypted snapshot rotation pruning (`keep_backups=10`) in `db.backup_database()`.
 - **Compliance & SEO:** Added `/privacy`, `/terms`, `/robots.txt`, OpenGraph/Twitter meta tags in `templates/base.html`, and footer/login links.
@@ -88,7 +88,7 @@ Baseline Commit: `e3ef71e` -> Final Branch State: Phase 1–5 Complete (`main`)
 ## 7. Remaining Operational Risks & Limitations
 
 1. **GitHub Actions CI Push Scope (`.github/workflows/ci.yml`):** Updated on disk locally (`ruff`, `compileall`, `node --check`, `pip check`, `pytest` across SQLite & Postgres 16), but not pushed to `origin/main` because the configured Git OAuth credential lacks `workflow` scope. Push `.github/workflows/ci.yml` manually with a PAT holding `workflow` scope if using GitHub Actions.
-2. **Local Non-Public Defaults:** By design for local development, `.env` defaults `PUBLIC_MODE=false`. Before exposing any deployment publicly, set `PUBLIC_MODE=true`, strong `FLASK_SECRET_KEY`, `VAULT_MASTER_KEY`, `ALLOWED_HOSTS`, `ADMIN_EMAILS`, `FORCE_HTTPS=true`, `SESSION_COOKIE_SECURE=true`, and `DATABASE_URL`.
+2. **Local Non-Public Defaults & Live Cloud Persistence:** By design for local development, `.env` defaults `PUBLIC_MODE=false`. Before enforcing `STRICT_STARTUP_VALIDATION=true` publicly, ensure `ALLOWED_HOSTS`, `VAULT_MASTER_KEY`, `ADMIN_EMAILS`, `FORCE_HTTPS=true`, `SESSION_COOKIE_SECURE=true`, and managed PostgreSQL `DATABASE_URL` are set on Vercel (`https://www.amankumarx1.xyz/poly` currently lacks `DATABASE_URL` & `ALLOWED_HOSTS`, discovered via live deployment probe and handled safely without bricking runtime availability).
 3. **Browser Engine Absence in Test Environment:** Interactive UI DOM elements, routes, CSP headers, auth guards, and gateway permissions were verified through Flask test client + SQLite tests; Playwright headless Chromium is not installed in `venv` or Node workspace modules.
 
 ---
@@ -102,7 +102,7 @@ Baseline Commit: `e3ef71e` -> Final Branch State: Phase 1–5 Complete (`main`)
 Get-ChildItem static\js\*.js | ForEach-Object { node --check $_.FullName }
 .\venv\Scripts\python.exe -m pytest -v tests/
 ```
-Latest result observed: `No broken requirements found.`, `compileall` & JS checks exit code `0`, and `pytest -v tests/` -> **`12 passed in 6.87s`**.
+Latest result observed: `No broken requirements found.`, `compileall` & JS checks exit code `0`, and `pytest -v tests/` -> **`12 passed in 7.13s`**.
 
 ### Local Run
 ```powershell

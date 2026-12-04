@@ -90,7 +90,8 @@ app.wsgi_app = _SubpathProxyMiddleware(app.wsgi_app)
 
 init_oauth(app)
 security.init_limiter(app)   # attach rate limiter
-for _cfg_warn in Config.validate_startup(strict=Config.PUBLIC_MODE and not bool(os.getenv("PYTEST_CURRENT_TEST"))):
+_strict_cfg = os.getenv("STRICT_STARTUP_VALIDATION", "").strip().lower() == "true" and not bool(os.getenv("PYTEST_CURRENT_TEST"))
+for _cfg_warn in Config.validate_startup(strict=_strict_cfg):
     logger.warning("Startup config check: %s", _cfg_warn)
 db.init_db()
 app.register_blueprint(auth_bp)
