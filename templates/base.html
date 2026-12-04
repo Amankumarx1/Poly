@@ -631,18 +631,6 @@
           toggleSidebar();
         } else if (act === 'toggleSidebarCollapse') {
           toggleSidebarCollapse();
-        } else if (act === 'focusSearch') {
-          const wrap = document.getElementById('conv-search-wrap');
-          const convInp = document.getElementById('conv-search');
-          const filterBtn = document.getElementById('btn-toggle-conv-filter');
-          if (wrap && convInp) {
-            wrap.classList.remove('poly-hidden');
-            if (filterBtn) filterBtn.setAttribute('aria-expanded', 'true');
-            setTimeout(() => convInp.focus(), 20);
-          } else {
-            const topSearch = document.getElementById('global-quick-search');
-            if (topSearch) topSearch.focus();
-          }
         } else if (act === 'toggleUserMenu') {
           if (userPop) {
             const willOpen = userPop.classList.contains('poly-hidden');

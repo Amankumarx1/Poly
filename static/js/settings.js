@@ -9,10 +9,8 @@
   window.DASHBOARD_DATA = _parseCfg(_cfgDs.stats, {});
   const PROVIDER_CATALOG = _parseCfg(_cfgDs.providerCatalog, {});
   const EXISTING_ROUTING_RULES = _parseCfg(_cfgDs.routingRules, {});
-  const INSTALLED_BROWSERS = _parseCfg(_cfgDs.installedBrowsers, []);
   const ACCOUNTS_API_BASE = _cfgDs.accountsApiBase || '/api/accounts';
   const PROVIDERS_TEST_URL = _cfgDs.providersTestUrl || '/api/providers/test';
-  const EXT_TOKEN_URL = _cfgDs.extTokenUrl || '/api/extension/token';
   const SETTINGS_SAVE_URL = _cfgDs.settingsSaveUrl || '/api/settings';
   const IS_ADMIN = _cfgDs.isAdmin === '1';
 
@@ -93,7 +91,7 @@
   const PROVIDER_PLACEHOLDERS = {
     claude: {
       name: 'e.g. Claude Personal Key',
-      key: 'sk-ant-api03-... or sk-ant-sid01-...',
+      key: 'sk-ant-api03-... (from console.anthropic.com/settings/keys)',
       baseUrl: 'Optional (leave blank for api.anthropic.com)'
     },
     gemini: {
@@ -141,12 +139,6 @@
     if (keyEl) {
       keyEl.placeholder = ph.key || 'Paste your provider API key...';
     }
-    const brSection = document.getElementById('add-acc-browser-section');
-    if (brSection) {
-      const showBrowser = pid === 'claude';
-      brSection.classList.toggle('poly-hidden', !showBrowser);
-      if (showBrowser && (INSTALLED_BROWSERS || []).length > 0) renderModalBrowserProfiles();
-    }
     document.getElementById('add-acc-test-result').textContent = info.strengths ? `Best for: ${info.strengths}` : '';
   }
 
@@ -157,14 +149,6 @@
     if (nameEl) nameEl.value = '';
     if (keyEl) keyEl.value = '';
     if (resEl) resEl.textContent = '';
-  }
-
-  function openAddAccountModal() {
-    resetAddAccountModalFields();
-    window.PolyUI.openModal('add-account-modal');
-    onAddProviderChange();
-    const nameEl = document.getElementById('acc-name-input');
-    if (nameEl) setTimeout(() => nameEl.focus(), 20);
   }
 
   function openAddAccountModalFor(pid) {
@@ -182,81 +166,6 @@
     } else if (keyEl) {
       setTimeout(() => keyEl.focus(), 20);
     }
-  }
-
-  function getInstalledBrowser(bid) {
-    return (INSTALLED_BROWSERS || []).find(b => b.id === bid) || (INSTALLED_BROWSERS || [])[0] || null;
-  }
-
-  function renderSettingsBrowserProfiles() {
-    const sel = document.getElementById('settings-browser-select');
-    const grid = document.getElementById('settings-browser-profiles-grid');
-    const createBtn = document.getElementById('btn-create-chrome-profile-settings');
-    if (!sel || !grid) return;
-    const br = getInstalledBrowser(sel.value);
-    if (!br) return;
-    if (createBtn) createBtn.textContent = `+ Create & Open ${br.name} Profile`;
-    grid.innerHTML = '';
-    const profiles = br.profiles || [];
-    if (!profiles.length) {
-      const empty = document.createElement('div');
-      empty.className = 'text-muted poly-text-12';
-      empty.textContent = `No existing profiles detected in ${br.name}. Enter a label above to create one.`;
-      grid.appendChild(empty);
-      return;
-    }
-    profiles.forEach(cp => {
-      const card = document.createElement('div');
-      card.className = 'settings-chrome-card';
-      const meta = document.createElement('div');
-      meta.className = 'settings-chrome-meta';
-      const strong = document.createElement('strong');
-      strong.textContent = cp.name || cp.directory;
-      const sub = document.createElement('span');
-      sub.className = 'text-muted poly-text-12';
-      sub.textContent = cp.email || cp.directory || '';
-      meta.append(strong, sub);
-
-      const right = document.createElement('div');
-      right.className = 'poly-row-gap-8';
-      const badge = document.createElement('span');
-      badge.className = `badge ${cp.is_synced ? 'badge-success' : 'badge-model'}`;
-      badge.textContent = cp.is_synced ? 'Synced' : 'Not Linked';
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'btn btn-sm btn-primary btn-launch-chrome-settings';
-      openBtn.textContent = 'Open';
-      openBtn.addEventListener('click', () => launchChromeProfileSettings(cp.directory, openBtn, br.id));
-      right.append(badge, openBtn);
-      card.append(meta, right);
-      grid.appendChild(card);
-    });
-  }
-
-  function renderModalBrowserProfiles() {
-    const sel = document.getElementById('add-acc-browser-select');
-    const listEl = document.getElementById('add-acc-browser-profiles');
-    const noteEl = document.getElementById('add-acc-browser-note');
-    const createBtn = document.getElementById('btn-modal-create-browser-profile');
-    if (!sel || !listEl) return;
-    const br = getInstalledBrowser(sel.value);
-    if (!br) return;
-    if (createBtn) createBtn.textContent = `+ Create & Open in ${br.name}`;
-    if (noteEl) {
-      noteEl.textContent = br.supports_extension
-        ? `Opens claude.ai in ${br.name} (supports 1-click extension auto-sync) — or paste a key below.`
-        : `Opens claude.ai in ${br.name}. Sign in and paste sessionKey below to connect.`;
-    }
-    listEl.innerHTML = '';
-    (br.profiles || []).forEach(cp => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-secondary btn-sm';
-      const label = cp.email ? `${cp.name} (${cp.email})` : (cp.name || cp.directory);
-      btn.textContent = `Open ${label}`;
-      btn.addEventListener('click', () => launchChromeProfileSettings(cp.directory, btn, br.id));
-      listEl.appendChild(btn);
-    });
   }
 
   function closeAddAccountModal() {
@@ -603,7 +512,9 @@
       if (IS_ADMIN) {
         const pinInput = document.getElementById('app-pin-input');
         const clearPinEl = document.getElementById('clear-app-pin-toggle');
-        payload.monthly_budget = monthlyBudget;
+        if (budgetInputEl) {
+          payload.monthly_budget = monthlyBudget;
+        }
         payload.fallback_chain = fallbackChain;
         payload.model_pricing = modelPricing;
         if (clearPinEl && clearPinEl.checked) {
@@ -629,65 +540,6 @@
       }
     } catch (err) {
       window.PolyUI.toast('Error saving settings: ' + err.message, 'error');
-    }
-  }
-
-  async function launchChromeProfileSettings(profileDir, btn, browserId = '') {
-    const sel = document.getElementById('settings-browser-select');
-    const chosenBrowser = browserId || (sel ? sel.value : 'chrome') || 'chrome';
-    const orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = 'Opening...';
-    try {
-      const res = await fetch('/api/chrome/launch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ browser: chosenBrowser, profile_directory: profileDir })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        btn.innerHTML = '✓ Opened';
-        window.PolyUI.toast((data.message || 'Browser profile launched.') + ' Syncing session...', 'success', 3500);
-        setTimeout(() => { window.location.reload(); }, 4500);
-      } else {
-        window.PolyUI.toast(data.error || 'Could not launch browser profile', 'error');
-        btn.innerHTML = orig;
-        btn.disabled = false;
-      }
-    } catch (err) {
-      window.PolyUI.toast('Error: ' + err.message, 'error');
-      btn.innerHTML = orig;
-      btn.disabled = false;
-    }
-  }
-
-  async function createNewChromeProfileSettings(btn, customBrowserId = '', customNameInputId = 'new-chrome-profile-name') {
-    const sel = document.getElementById('settings-browser-select');
-    const chosenBrowser = customBrowserId || (sel ? sel.value : 'chrome') || 'chrome';
-    const nameInput = document.getElementById(customNameInputId);
-    const name = nameInput ? nameInput.value.trim() : '';
-    const orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = 'Creating...';
-    try {
-      const res = await fetch('/api/chrome/profiles/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ browser: chosenBrowser, name })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        window.PolyUI.toast((data.message || 'Profile created') + ' Sign into claude.ai & sync.', 'success', 4500);
-        setTimeout(() => window.location.reload(), 1200);
-      } else {
-        window.PolyUI.toast(data.error || 'Could not create browser profile', 'error');
-        btn.innerHTML = orig;
-        btn.disabled = false;
-      }
-    } catch (err) {
-      window.PolyUI.toast('Error: ' + err.message, 'error');
-      btn.innerHTML = orig;
-      btn.disabled = false;
     }
   }
 
@@ -870,105 +722,7 @@
     }
   }
 
-  async function pairExtensionAutomatically(btn) {
-    const orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = 'Pairing...';
-    try {
-      const res = await fetch(EXT_TOKEN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rotate: false })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.token) throw new Error(data.error || 'Could not retrieve pairing token');
-      const prevEl = document.getElementById('ext-pairing-preview');
-      if (prevEl && data.masked) prevEl.textContent = data.masked;
-
-      if (document.documentElement.dataset.polyExtBridge !== '1') {
-        await window.PolyUI.copyText(data.token, null, 'Extension bridge not detected on this tab — token copied to clipboard instead.');
-        return;
-      }
-
-      const appUrl = window.location.origin + (window.POLY_BASE || '');
-      const reqId = `pair_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const result = await new Promise((resolve) => {
-        let done = false;
-        const timer = setTimeout(() => {
-          if (done) return;
-          done = true;
-          window.removeEventListener('message', onMsg);
-          resolve({ ok: false, timedOut: true, message: 'Extension did not respond.' });
-        }, 4000);
-        const onMsg = (ev) => {
-          if (ev.source !== window || ev.origin !== window.location.origin) return;
-          const m = ev.data;
-          if (!m || m.source !== 'poly-extension' || m.type !== 'POLY_PAIR_RESULT' || m.requestId !== reqId) return;
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          window.removeEventListener('message', onMsg);
-          resolve(m);
-        };
-        window.addEventListener('message', onMsg);
-        window.postMessage(
-          {
-            source: 'poly-web',
-            type: 'POLY_PAIR_EXTENSION',
-            requestId: reqId,
-            token: data.token,
-            appUrl: appUrl,
-            label: ''
-          },
-          window.location.origin
-        );
-      });
-
-      if (result.ok) {
-        btn.innerHTML = 'Paired ✓';
-        window.PolyUI.toast(result.message || 'Chrome Extension paired & synced automatically!', 'success', 3200);
-        setTimeout(() => { btn.innerHTML = orig; }, 2400);
-      } else if (result.timedOut) {
-        await window.PolyUI.copyText(data.token, null, 'Extension timed out — pairing token copied so you can paste it in the popup.');
-        btn.innerHTML = orig;
-      } else {
-        window.PolyUI.toast(result.message || 'Extension pairing failed.', 'error');
-        btn.innerHTML = orig;
-      }
-    } catch (err) {
-      window.PolyUI.toast('Extension pairing error: ' + err.message, 'error');
-      btn.innerHTML = orig;
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
-  async function manageExtensionPairingToken(rotate, btn) {
-    const orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = rotate ? 'Rotating...' : 'Loading...';
-    try {
-      const res = await fetch(EXT_TOKEN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rotate: !!rotate })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Request failed');
-      const prevEl = document.getElementById('ext-pairing-preview');
-      if (prevEl && data.masked) prevEl.textContent = data.masked;
-      if (data.token) {
-        await window.PolyUI.copyText(data.token, btn, rotate ? 'Extension token rotated & copied.' : 'Extension token copied.');
-      } else {
-        btn.innerHTML = orig;
-      }
-    } catch (err) {
-      window.PolyUI.toast('Extension token error: ' + err.message, 'error');
-      btn.innerHTML = orig;
-    } finally {
-      btn.disabled = false;
-    }
-  }
+  async function manageExtensionPairingToken() {}
 
   document.addEventListener('DOMContentLoaded', () => {
     const qs = document.getElementById('global-quick-search');
@@ -977,17 +731,10 @@
     bind('btn-test-all-agents', testAllAccounts);
     bind('btn-save-all-settings', () => saveAllSettings());
     bind('btn-open-add-account', () => openAddAccountModal());
-    bind('btn-create-chrome-profile-settings', createNewChromeProfileSettings);
     bind('gw-copy-key-btn', copyGatewayKey);
     bind('gw-rotate-key-btn', rotateGatewayKey);
     bind('btn-issue-gw-client', issueGatewayClientKey);
     bind('btn-copy-one-time-gw', copyOneTimeClientKey);
-    bind('btn-pair-ext-providers', pairExtensionAutomatically);
-    bind('btn-pair-ext-security', pairExtensionAutomatically);
-    bind('btn-copy-ext-token', (el) => manageExtensionPairingToken(false, el));
-    bind('btn-copy-ext-token-providers', (el) => manageExtensionPairingToken(false, el));
-    bind('btn-copy-ext-token-modal', (el) => manageExtensionPairingToken(false, el));
-    bind('btn-rotate-ext-token', (el) => manageExtensionPairingToken(true, el));
     bind('btn-logout-all-sessions', async (btn) => {
       const ok = await window.PolyUI.confirm({
         title: 'Sign out all other sessions?',
@@ -1099,17 +846,6 @@
     if (accProvSel) accProvSel.addEventListener('change', onAddProviderChange);
     const editProvSel = document.getElementById('edit-acc-provider-select');
     if (editProvSel) editProvSel.addEventListener('change', syncEditProviderPlaceholders);
-    const settingsBrowserSel = document.getElementById('settings-browser-select');
-    if (settingsBrowserSel) {
-      settingsBrowserSel.addEventListener('change', renderSettingsBrowserProfiles);
-      renderSettingsBrowserProfiles();
-    }
-    const modalBrowserSel = document.getElementById('add-acc-browser-select');
-    if (modalBrowserSel) modalBrowserSel.addEventListener('change', renderModalBrowserProfiles);
-    bind('btn-modal-create-browser-profile', (el) => {
-      const mSel = document.getElementById('add-acc-browser-select');
-      createNewChromeProfileSettings(el, mSel ? mSel.value : 'chrome', 'acc-name-input');
-    });
     const impFile = document.getElementById('workspace-import-file');
     if (impFile) impFile.addEventListener('change', () => handleWorkspaceImportFile(impFile));
 
@@ -1133,13 +869,6 @@
         }
       });
     });
-    const topUsageBtn = document.getElementById('btn-topbar-usage-tab');
-    if (topUsageBtn) {
-      topUsageBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        switchSettingsTab('usage-section', { scrollTop: true });
-      });
-    }
     const initHash = (window.location.hash || '').replace(/^#/, '');
     switchSettingsTab(SETTINGS_TABS.includes(initHash) ? initHash : 'providers-section', { updateHash: false });
     window.addEventListener('hashchange', () => {
@@ -1151,7 +880,6 @@
     document.querySelectorAll('.btn-test-account').forEach(b => b.addEventListener('click', () => testExistingAccount(b.dataset.id, b)));
     document.querySelectorAll('.btn-edit-account').forEach(b => b.addEventListener('click', () => openEditAccountModal(b.dataset.id, b.dataset.name, parseFloat(b.dataset.budget || '5'), b.dataset.provider, b.dataset.model, b.dataset.baseurl)));
     document.querySelectorAll('.btn-delete-account').forEach(b => b.addEventListener('click', () => deleteAccount(b.dataset.id, b.dataset.name)));
-    document.querySelectorAll('.btn-launch-chrome-settings').forEach(b => b.addEventListener('click', () => launchChromeProfileSettings(b.dataset.dir, b, b.dataset.browser || '')));
     document.querySelectorAll('.chk-toggle-gw-client').forEach(chk => chk.addEventListener('change', () => toggleGatewayClientKey(chk.dataset.id, chk.checked)));
     document.querySelectorAll('.btn-delete-gw-client').forEach(b => b.addEventListener('click', () => deleteGatewayClientKey(b.dataset.id)));
     document.querySelectorAll('.btn-move-chain').forEach(b => b.addEventListener('click', () => moveChainItem(b, parseInt(b.dataset.dir, 10))));

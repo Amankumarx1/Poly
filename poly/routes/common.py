@@ -1,11 +1,22 @@
 """common.py — Shared route helpers and per-request caching utilities."""
 
-import os
 import requests
-from flask import g, jsonify, request
+from flask import Response, g, jsonify, request
 
 from poly import db
 from poly.config import Config
+
+
+def _make_sse_response(generator) -> Response:
+    """Wrap an SSE generator in standard PEP 3333 compliant streaming headers."""
+    return Response(
+        generator,
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 def _get_cached_accounts(owner_email: str | None = None, include_shared: bool = True) -> list[dict]:
@@ -53,13 +64,3 @@ def _get_json_dict(allow_empty: bool = False) -> tuple[dict | None, tuple | None
     if not isinstance(raw, dict):
         return None, (jsonify({"error": "Invalid JSON object payload."}), 400)
     return raw, None
-
-
-def _is_allowed_extension_origin(origin: str) -> bool:
-    """Return True when the request Origin belongs to an unpacked/installed browser extension."""
-    if not origin:
-        return False
-    allowed_ext_id = os.getenv("POLY_EXTENSION_ID", "").strip()
-    if allowed_ext_id:
-        return origin == f"chrome-extension://{allowed_ext_id}"
-    return origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")

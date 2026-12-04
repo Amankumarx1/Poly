@@ -12,11 +12,11 @@ import requests
 from flask import Response, jsonify, request, send_file, session
 from werkzeug.utils import secure_filename
 
-from poly import ai_router, chrome_launcher, db, provider_clients, security
+from poly import ai_router, db, provider_clients, security
 from poly.auth import admin_required, get_current_user, is_admin_user, login_required
 from poly.claude_client import claude_manager
 from poly.config import Config
-from poly.routes.common import _get_json_dict, _is_allowed_extension_origin, _probe_gateway_status
+from poly.routes.common import _get_json_dict, _probe_gateway_status
 
 logger = logging.getLogger("claude_chat")
 
@@ -107,24 +107,6 @@ def register_admin_routes(app):
             return jsonify({"error": "Database backup failed. Check server logs."}), 500
 
 
-    @app.route("/api/database/optimize", methods=["POST"])
-    @admin_required
-    def api_database_optimize():
-        try:
-            res = db.optimize_database()
-            return jsonify({"success": True, "result": res})
-        except Exception as e:
-            logger.exception("Error optimizing database: %s", security.redact_secrets(str(e)))
-            return jsonify({"error": "Database optimization failed. Check server logs."}), 500
-
-
-    @app.route("/api/gateway/status", methods=["GET"])
-    @admin_required
-    def api_gateway_status():
-        """Return live health and masked connection details of the companion Custom Gateway."""
-        return jsonify(_probe_gateway_status())
-
-
     @app.route("/api/gateway/reveal-key", methods=["POST"])
     @admin_required
     @security.limiter.limit("10 per minute")
@@ -154,13 +136,6 @@ def register_admin_routes(app):
         })
         resp.headers["Cache-Control"] = "no-store"
         return resp
-
-
-    @app.route("/api/gateway/logs", methods=["GET"])
-    @admin_required
-    def api_gateway_logs():
-        """Return recent Custom Gateway telemetry entries."""
-        return jsonify({"logs": db.get_recent_gateway_requests(limit=25)})
 
 
     # ==========================================
@@ -209,42 +184,6 @@ def register_admin_routes(app):
         if ok:
             security.log_security_audit("gateway_client_toggled", actor=actor, detail=f"id={client_id} active={active}")
         return jsonify({"success": ok})
-
-
-    @app.route("/api/extension/token", methods=["POST"])
-    @admin_required
-    @security.limiter.limit("10 per minute")
-    def api_extension_token_manage():
-        """Reveal (on explicit authenticated POST) or rotate the Chrome extension pairing secret."""
-        data = request.get_json(silent=True) or {}
-        actor = get_current_user()["email"]
-        if data.get("rotate"):
-            tok = db.rotate_extension_token()
-            security.log_security_audit("extension_token_rotated", actor=actor)
-        else:
-            tok = db.get_or_create_extension_token()
-            security.log_security_audit("extension_token_viewed", actor=actor)
-        resp = jsonify({"success": True, "token": tok, "masked": f"{tok[:12]}...{tok[-4:]}"})
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
-
-
-    @app.route("/api/user/extension/token", methods=["POST"])
-    @login_required
-    @security.limiter.limit("15 per minute")
-    def api_user_extension_token_manage():
-        """Reveal or rotate the signed-in user's personal Chrome extension pairing token."""
-        data = request.get_json(silent=True) or {}
-        actor = get_current_user()["email"].strip().lower()
-        if data.get("rotate"):
-            tok = db.rotate_user_extension_token(actor)
-            security.log_security_audit("user_extension_token_rotated", actor=actor)
-        else:
-            tok = db.get_or_create_user_extension_token(actor)
-            security.log_security_audit("user_extension_token_viewed", actor=actor)
-        resp = jsonify({"success": True, "token": tok, "masked": f"{tok[:12]}...{tok[-4:]}"})
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
 
 
     @app.route("/api/user/preferences", methods=["POST"])
@@ -348,13 +287,7 @@ def register_admin_routes(app):
     @security.limiter.limit("30 per minute")
     def health_check():
         # Return minimal info — never expose internal paths or detailed config to unauthenticated callers
-        resp = jsonify({"status": "healthy"})
-        origin = (request.headers.get("Origin") or "").strip()
-        if _is_allowed_extension_origin(origin):
-            resp.headers["Access-Control-Allow-Origin"] = origin
-            resp.headers["Vary"] = "Origin"
-            resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
-        return resp
+        return jsonify({"status": "healthy"})
 
 
     @app.route("/healthz")

@@ -983,8 +983,8 @@ def openai_chat_completions():
 @gateway_app.get("/admin/accounts")
 @require_gateway_auth
 def admin_list_accounts():
-    """Return all pooled accounts with masked secret previews."""
-    accounts = db.list_accounts()
+    """Return shared pooled accounts with masked secret previews."""
+    accounts = db.list_accounts(owner_email="", include_shared=True)
     sanitized = []
     for acc in accounts:
         raw_key = acc.get("api_key") or ""
@@ -999,54 +999,10 @@ def admin_list_accounts():
                 "status": acc.get("status", "UNKNOWN"),
                 "is_exhausted": bool(acc.get("is_exhausted")),
                 "exhausted_remaining": acc.get("exhausted_remaining", ""),
-                "has_cf_cookies": bool(acc.get("cf_cookies")),
-                "org_uuid": acc.get("org_uuid", ""),
                 "key_preview": masked,
             }
         )
     return jsonify({"accounts": sanitized})
-
-
-@gateway_app.post("/admin/sync")
-@require_gateway_auth
-def admin_sync_session():
-    """Register or update a Claude web sessionKey + optional cf_cookies directly on the Gateway."""
-    body = request.get_json(silent=True) or {}
-    session_key = str(body.get("session_key") or "").strip()
-    if not session_key:
-        return jsonify({"error": "session_key is required"}), 400
-
-    acc_name = str(body.get("account_name") or "Chrome Profile").strip()
-    cf_cookies = body.get("cf_cookies") if isinstance(body.get("cf_cookies"), dict) else None
-    org_uuid = str(body.get("org_uuid") or "").strip()
-
-    if not org_uuid and session_key.startswith("sk-ant-sid"):
-        org_uuid = claude_manager.get_web_org_uuid(session_key, cf_cookies=cf_cookies) or ""
-
-    accounts = db.list_accounts()
-    existing = next((a for a in accounts if a.get("api_key") == session_key), None)
-    if existing:
-        db.update_account(
-            existing["id"],
-            name=acc_name,
-            api_key=session_key,
-            is_active=True,
-            org_uuid=org_uuid or None,
-            cf_cookies=cf_cookies,
-        )
-        db.clear_account_exhaustion(existing["id"])
-        acc_id = existing["id"]
-        action = "updated"
-    else:
-        acc_id = db.add_account(
-            name=acc_name,
-            api_key=session_key,
-            org_uuid=org_uuid,
-            cf_cookies=cf_cookies,
-        )
-        action = "created"
-
-    return jsonify({"status": "ok", "action": action, "account_id": acc_id, "org_uuid": org_uuid})
 
 
 @gateway_app.post("/admin/accounts/<account_id>/toggle")

@@ -60,8 +60,8 @@ def test_health_endpoints(client, flask_app):
         "prompts_view",
         "knowledge_view",
         "dashboard_view",
-        "api_download_extension",
-        "api_extension_register",
+        "api_list_accounts",
+        "api_add_user_account",
         "api_chat_stream",
         "auth.forgot_password",
         "auth.reset_password",
@@ -210,59 +210,41 @@ def test_user_byok_isolation_and_workspace_crud(flask_app):
         assert del_bob.get_json()["success"] is False
 
 
-def test_extension_zip_sync_live_window_and_n_plus_one_budget(flask_app):
+def test_official_anthropic_keys_and_n_plus_one_budget(flask_app):
     from poly import db
 
     c = flask_app.test_client()
-    csrf = _register_and_login(c, f"ext_{int(time.time()*1000)}@poly.test", "ExtPass#2026!", "Ext User")
+    csrf = _register_and_login(c, f"official_{int(time.time()*1000)}@poly.test", "OffPass#2026!", "Official User")
 
-    # Download extension ZIP and verify manifest v1.3.0
-    zip_res = c.get("/api/extension/download")
-    assert zip_res.status_code == 200
-    zf = zipfile.ZipFile(io.BytesIO(zip_res.data))
-    manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-    assert manifest["version"] == "1.3.0"
-    cfg = json.loads(zf.read("config.json").decode("utf-8"))
-    assert "default_app_url" in cfg
-
-    # Issue personal pairing token via authenticated POST
-    tok_res = c.post(
-        "/api/user/extension/token",
+    # Reject unofficial sk-ant-sid web session cookies
+    bad = c.post(
+        "/api/user/accounts",
         headers={"X-CSRF-Token": csrf},
-        json={"rotate": False},
-    )
-    assert tok_res.status_code == 200
-    pairing_token = tok_res.get_json()["token"]
-    assert pairing_token
-
-    # Register Claude account with live 5h utilization payload
-    reg = c.post(
-        "/api/extension/register",
-        headers={
-            "Origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
-            "X-Poly-Ext-Token": pairing_token,
-        },
         json={
+            "name": "Cookie Key",
             "provider": "claude",
-            "name": "Chrome Ext Live",
-            "session_key": "sk-ant-sid01-test-live-window-1234567890",
-            "org_uuid": "11111111-2222-3333-4444-555555555555",
-            "sync_source": "auto",
-            "live_window_usage": {
-                "utilization": 0.42,
-                "resets_at": "2099-01-01T00:00:00Z",
-            },
+            "api_key": "sk-ant-sid01-unofficial-session-key-12345",
         },
     )
-    assert reg.status_code == 200
-    reg_data = reg.get_json()
-    assert reg_data["success"] is True
+    assert bad.status_code == 400
+
+    # Accept official sk-ant-api key and keep live 5h telemetry without leakage
+    good = c.post(
+        "/api/user/accounts",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "name": "Official Key",
+            "provider": "claude",
+            "api_key": "sk-ant-api03-official-test-key-1234567890",
+        },
+    )
+    assert good.status_code == 201
+    acc_id = good.get_json()["account_id"]
 
     accs = c.get("/api/user/accounts").get_json()["accounts"]
-    synced = next(a for a in accs if a["id"] == reg_data["account_id"])
-    assert synced["window_utilization"] == 42.0
-    assert synced["live_window"]["utilization"] == 42.0
-    assert synced["live_window"]["source"] == "extension"
+    created = next(a for a in accs if a["id"] == acc_id)
+    assert "api_key" not in created
+    assert created["masked_key"].startswith("sk-ant")
 
     # Regression check: N+1 query elimination in db.list_accounts()
     for i in range(5):
@@ -293,7 +275,6 @@ def test_extension_zip_sync_live_window_and_n_plus_one_budget(flask_app):
         res_accounts = db.list_accounts(owner_email="batchperf@poly.test", include_shared=False)
     assert len(res_accounts) == 5
     assert exec_count["n"] <= 6, f"N+1 regression detected: {exec_count['n']} queries for 5 accounts"
-    assert csrf
 
 
 def test_messages_ordering_and_postgres_schema_safety(flask_app):

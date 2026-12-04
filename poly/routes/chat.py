@@ -12,11 +12,11 @@ import requests
 from flask import Response, jsonify, request, send_file
 from werkzeug.utils import secure_filename
 
-from poly import ai_router, chrome_launcher, db, provider_clients, security
+from poly import ai_router, db, provider_clients, security
 from poly.auth import admin_required, get_current_user, is_admin_user, login_required
 from poly.claude_client import claude_manager
 from poly.config import Config
-from poly.routes.common import _get_json_dict, _is_allowed_extension_origin, _probe_gateway_status
+from poly.routes.common import _get_json_dict, _make_sse_response
 
 logger = logging.getLogger("claude_chat")
 
@@ -174,14 +174,6 @@ def register_chat_routes(app):
     # ==========================================
     # API: Chat Streaming (SSE) & Regeneration
     # ==========================================
-
-    def _make_sse_response(generator) -> Response:
-        """Build a PEP 3333 compliant SSE streaming Response (no hop-by-hop headers)."""
-        response = Response(generator, mimetype="text/event-stream")
-        response.headers["Cache-Control"] = "no-cache"
-        response.headers["X-Accel-Buffering"] = "no"
-        return response
-
 
     def _stream_conv_sse(
         *,
@@ -360,66 +352,6 @@ def register_chat_routes(app):
         return jsonify({"success": True})
 
 
-    @app.route("/api/chat/bridge-save", methods=["POST"])
-    @login_required
-    @security.limiter.limit("30 per minute")
-    def api_chat_bridge_save():
-        """Persist an assistant response streamed client-side through the Poly Chrome Extension Bridge."""
-        user = get_current_user()
-        data, jerr = _get_json_dict()
-        if jerr:
-            return jerr
-        conv_id = str(data.get("conversation_id") or "").strip()
-        user_msg_id = str(data.get("user_message_id") or "").strip()
-        content = security.sanitise_text(str(data.get("content") or ""), 200_000).strip()
-        model = security.sanitise_text(str(data.get("model") or "claude-sonnet-5-5").strip(), 100)
-        account_id = security.sanitise_text(str(data.get("account_id") or "").strip(), 80)
-        account_name = security.sanitise_text(str(data.get("account_name") or "Chrome Extension").strip(), 80)
-        route_reason = security.sanitise_text(str(data.get("route_reason") or "").strip(), 240)
-        optimized_prompt = security.sanitise_text(str(data.get("optimized_prompt") or "").strip(), 8000)
-
-        if not conv_id or not content:
-            return jsonify({"error": "conversation_id and non-empty content are required."}), 400
-        conv = db.get_conversation(conv_id, user["email"])
-        if not conv:
-            return jsonify({"error": "Conversation not found"}), 404
-
-        if account_id:
-            acc = db.get_account(account_id)
-            owner = (acc.get("owner_email") or "").strip().lower() if acc else None
-            if not acc or (not is_admin_user(user) and owner != user["email"].strip().lower() and not (owner == "" and Config.ALLOW_SHARED_POOL_FOR_USERS)):
-                account_id = ""
-
-        assistant_msg_id = db.add_message(
-            conversation_id=conv_id,
-            role="assistant",
-            content=content,
-            model_used=model,
-            account_id=account_id,
-            account_name=account_name,
-            provider_used="claude",
-            route_reason=route_reason,
-            optimized_prompt=optimized_prompt,
-        )
-        try:
-            in_est = max(1, len(content) // 8)
-            out_est = max(1, len(content) // 4)
-            db.log_token_usage(
-                conversation_id=conv_id,
-                message_id=user_msg_id or None,
-                model=model,
-                input_tokens=in_est,
-                output_tokens=out_est,
-                account_id=account_id or "ext_bridge",
-                account_name=account_name or "Chrome Extension",
-                provider="claude",
-                source="web",
-            )
-        except Exception:
-            pass
-        return jsonify({"success": True, "message_id": assistant_msg_id})
-
-
     @app.route("/api/chat/stream", methods=["POST"])
     @login_required
     @security.limiter.limit("30 per minute")
@@ -572,7 +504,6 @@ def register_chat_routes(app):
             return jsonify({"error": "User message not found"}), 404
 
         db.delete_message_and_following(conv_id, target_msg_id)
-        db.clear_web_conv_state(conv_id)
         prior_history = db.get_messages(conv_id)
 
         new_user_msg_id = db.add_message(
@@ -636,7 +567,6 @@ def register_chat_routes(app):
             return jsonify({"error": "Expected preceding message to be user role"}), 400
 
         db.delete_message_and_following(conv_id, target_msg_id)
-        db.clear_web_conv_state(conv_id)
 
         messages = db.get_messages(conv_id)
         if not messages:

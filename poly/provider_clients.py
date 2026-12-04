@@ -457,10 +457,9 @@ def test_provider_connection(provider: str, api_key: str, model: str = "", base_
     try:
         if prov == "claude":
             if api_key.startswith("sk-ant-sid"):
-                org = claude_manager.get_web_org_uuid(api_key)
-                return (True, f"Valid Claude web session (org: {org})") if org else (False, "Claude sessionKey expired or invalid.")
-            client = claude_manager.get_client_for_key(api_key)
-            client.messages.create(model=target_model or "claude-haiku-5-5", max_tokens=5, messages=[{"role": "user", "content": "hi"}])
+                return False, "Unofficial web session keys (sk-ant-sid) are unsupported; use an official Anthropic API key (sk-ant-api...)."
+            client = claude_manager.get_client_for_key(api_key, base_url=base_url)
+            client.messages.create(model=target_model or "claude-3-5-sonnet-latest", max_tokens=5, messages=[{"role": "user", "content": "hi"}])
             return True, "Valid Anthropic API key."
 
         if prov == "gemini":

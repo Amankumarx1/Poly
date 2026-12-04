@@ -25,7 +25,7 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 
-from poly import ai_router, chrome_launcher, db, provider_clients, security
+from poly import ai_router, db, provider_clients, security
 from poly.auth import admin_required, auth_bp, get_current_user, init_oauth, is_admin_user, login_required
 from poly.claude_client import claude_manager
 from poly.config import Config
@@ -319,20 +319,13 @@ def inject_global_template_vars() -> Dict[str, Any]:
         if user
         else []
     )
-    safe_accounts = [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")} for a in raw_all_accounts]
+    safe_accounts = [{k: v for k, v in a.items() if k not in ("api_key", "cf_cookies", "org_uuid")} for a in raw_all_accounts]
     window_5h = db.summarize_window_5h(safe_accounts) if user else {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "requests": 0, "refresh_text": "Ready", "refresh_secs": 0, "reset_epoch": 0, "elapsed_pct": 0.0}
     active_providers = sorted({a.get("provider", "claude") for a in raw_all_accounts if a.get("is_active")})
     has_configured_api = any(a.get("is_active") and a.get("api_key") for a in raw_all_accounts) or (
         allow_shared
         and bool(claude_manager.default_api_key and not claude_manager.default_api_key.startswith("replace_with"))
     )
-    expose_local_browsers = bool(user and is_admin and not Config.PUBLIC_MODE)
-    installed_browsers = chrome_launcher.list_installed_browsers() if expose_local_browsers else []
-    chrome_profiles = (
-        next((b["profiles"] for b in installed_browsers if b["id"] == "chrome"), None)
-        or (installed_browsers[0]["profiles"] if installed_browsers else [])
-    )
-    chrome_available = bool(installed_browsers) if expose_local_browsers else False
     return {
         "current_user": user,
         "is_admin": is_admin,
@@ -349,9 +342,6 @@ def inject_global_template_vars() -> Dict[str, Any]:
         "accounts": safe_accounts,
         "active_account_count": len([a for a in raw_all_accounts if a["is_active"]]),
         "api_configured": has_configured_api if user else False,
-        "installed_browsers": installed_browsers,
-        "chrome_profiles": chrome_profiles,
-        "chrome_available": chrome_available,
         "provider_catalog": Config.PROVIDER_CATALOG,
         "model_use_cases": Config.MODEL_USE_CASES,
         "active_providers": active_providers,
@@ -404,7 +394,7 @@ def chat_view():
     pricing_map = db.get_model_pricing_dict()
     fallback_chain = db.get_fallback_chain()
     accounts = [
-        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
+        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies", "org_uuid")}
         for a in _get_cached_accounts(
             owner_email=None if is_admin_user(user) else user_email,
             include_shared=is_admin_user(user) or Config.ALLOW_SHARED_POOL_FOR_USERS,
@@ -434,13 +424,6 @@ def chat_view():
 def settings_view():
     user = get_current_user()
     admin = is_admin_user(user)
-    try:
-        if admin:
-            claude_manager.sync_all_claude_5h_windows(max_age_secs=90)
-        else:
-            claude_manager.sync_all_claude_5h_windows(max_age_secs=90, owner_email=user["email"], include_shared=False)
-    except Exception:
-        pass
     settings = db.get_all_settings() if admin else db.get_user_preferences(user["email"])
     for secret_k in list(settings.keys()):
         if secret_k in ("gateway_api_key", "app_access_pin_hash", "ext_pairing_token", "session_epoch") or secret_k.startswith(("user_epoch:", "user_ext_token:", "user_prefs:")):
@@ -449,7 +432,7 @@ def settings_view():
     pricing_map = db.get_model_pricing_dict()
     fallback_chain = db.get_fallback_chain()
     accounts = [
-        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies")}
+        {k: v for k, v in a.items() if k not in ("api_key", "cf_cookies", "org_uuid")}
         for a in _get_cached_accounts(
             owner_email=None if admin else user["email"],
             include_shared=admin,
@@ -486,7 +469,6 @@ def settings_view():
         db_users=db_users,
         db_status=db_status,
         embed_mode=(request.args.get("embed") == "1"),
-        extension_dir="chrome-extension/",
     )
 
 

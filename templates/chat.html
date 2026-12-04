@@ -379,9 +379,6 @@
   data-default-effort="{{ active_conv.effort if active_conv and active_conv.effort else 'medium' }}"
   data-default-optimize="{{ 'true' if (not active_conv or active_conv.optimize_prompt != 0) else 'false' }}"
   data-user-name="{{ current_user.name|e }}"
-  data-chrome-available="{{ 'true' if chrome_available else 'false' }}"
-  data-chrome-profiles="{{ chrome_profiles|tojson|forceescape }}"
-  data-installed-browsers="{{ installed_browsers|tojson|forceescape }}"
   data-provider-catalog="{{ provider_catalog|tojson|forceescape }}"></div>
 <script nonce="{{ csp_nonce }}">
   (function () {
@@ -396,20 +393,9 @@
       defaultEffort: ds.defaultEffort || 'medium',
       defaultOptimize: ds.defaultOptimize !== 'false',
       userName: ds.userName || '',
-      chromeAvailable: ds.chromeAvailable === 'true',
-      chromeProfiles: parseJson(ds.chromeProfiles, []),
-      installedBrowsers: parseJson(ds.installedBrowsers, []),
       providerCatalog: parseJson(ds.providerCatalog, {}),
     };
   })();
-
-  function toggleCompareFromHeader() {
-    const chk = document.getElementById('chat-compare-toggle');
-    if (chk) {
-      chk.checked = !chk.checked;
-      chk.dispatchEvent(new Event('change'));
-    }
-  }
 
   document.addEventListener('DOMContentLoaded', () => {
     const pendingPrompt = localStorage.getItem('poly_pending_prompt');
@@ -424,5 +410,5 @@
     }
   });
 </script>
-<script src="{{ url_for('static', filename='js/chat.js') }}?v=poly15"></script>
+<script src="{{ url_for('static', filename='js/chat.js') }}?v=poly16"></script>
 {% endblock %}

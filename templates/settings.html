@@ -174,60 +174,6 @@
                   </tbody>
                 </table>
               </div>
-
-              <div class="budget-thresholds-info poly-mt-18">
-                <h4>Chrome Extension &amp; Browser Profiles</h4>
-                <p class="text-muted poly-mb-10">
-                  Download the extension ZIP, open <code>chrome://extensions</code>, enable <strong>Developer mode</strong>, and load the extracted folder.
-                </p>
-                <div class="poly-row-gap-8-wrap poly-mb-12">
-                  <a href="{{ url_for('api_download_extension') }}" id="btn-download-extension"
-                    download="poly-chrome-extension.zip" class="btn btn-sm btn-primary">Download Extension (.zip)</a>
-                  <button type="button" class="btn btn-sm btn-primary" id="btn-pair-ext-providers">1-Click Pair Extension</button>
-                  <button type="button" class="btn btn-sm btn-secondary" id="btn-copy-ext-token-providers">Copy Pairing Token</button>
-                  {% if is_admin %}
-                  <button type="button" class="btn btn-sm btn-secondary"
-                    data-poly-click="copyText" data-copy-text="{{ extension_dir|e }}"
-                    data-copy-toast="Extension folder path copied.">Copy Unpacked Path</button>
-                  {% endif %}
-                  <button type="button" class="btn btn-sm btn-secondary" id="btn-copy-ext-page"
-                    data-poly-click="copyText" data-copy-text="chrome://extensions"
-                    data-copy-toast="Copied chrome://extensions — open a new tab, enable Developer mode, and load the extracted folder.">Copy chrome://extensions</button>
-                </div>
-                {% if installed_browsers %}
-                <div class="poly-row-gap-8-wrap poly-mb-12">
-                  <select id="settings-browser-select" class="form-select poly-mw-220" aria-label="Select installed browser">
-                    {% for br in installed_browsers %}
-                    <option value="{{ br.id }}">{{ br.name }} ({{ br.profile_count }} profiles)</option>
-                    {% endfor %}
-                  </select>
-                  <input type="text" id="new-chrome-profile-name" class="form-input poly-mw-260"
-                    placeholder="New profile label (e.g. Claude Profile 5)" aria-label="New browser profile label">
-                  <button type="button" class="btn btn-primary btn-sm" id="btn-create-chrome-profile-settings">
-                    + Create &amp; Open Browser Profile
-                  </button>
-                </div>
-                <div class="settings-chrome-grid" id="settings-browser-profiles-grid">
-                  {% for cp in chrome_profiles %}
-                  <div class="settings-chrome-card">
-                    <div class="settings-chrome-meta">
-                      <strong>{{ cp.name }}</strong>
-                      <span class="text-muted poly-text-12">{{ cp.email or cp.directory }}</span>
-                    </div>
-                    <div class="poly-row-gap-8">
-                      <span class="badge {% if cp.is_synced %}badge-success{% else %}badge-model{% endif %}">
-                        {{ 'Synced' if cp.is_synced else 'Not Linked' }}
-                      </span>
-                      <button type="button" class="btn btn-sm btn-primary btn-launch-chrome-settings"
-                        data-browser="{{ cp.browser_id or 'chrome' }}" data-dir="{{ cp.directory|e }}">
-                        Open
-                      </button>
-                    </div>
-                  </div>
-                  {% endfor %}
-                </div>
-                {% endif %}
-              </div>
             </div>
           </div>
 
@@ -395,16 +341,6 @@
                 {% endif %}
               </div>
               {% endif %}
-              <div class="poly-pin-pair-box">
-                <strong class="poly-text-12">{% if is_admin %}Browser Extension Pairing Token:{% else %}Personal Extension Pairing Token:{% endif %}</strong>
-                <code id="ext-pairing-preview">••••••••••••</code>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-pair-ext-security">1-Click Pair Extension</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-ext-token">Copy Token</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-rotate-ext-token">Rotate Token</button>
-                <a href="{{ url_for('api_download_extension') }}" download="poly-chrome-extension.zip"
-                  class="btn btn-primary btn-sm">Download Extension (.zip)</a>
-                <span class="text-muted poly-text-11-5">Extract ZIP, load in <code>chrome://extensions</code> (Developer mode), and paste this pairing token.</span>
-              </div>
               <div class="poly-mt-14 poly-row-gap-10-wrap">
                 <a href="{{ url_for('api_workspace_export') }}" class="btn btn-secondary btn-sm">Export Workspace Bundle (.json)</a>
                 <label class="btn btn-secondary btn-sm poly-cursor-pointer">
@@ -676,34 +612,12 @@
       </div>
       <div class="form-group">
         <label class="form-label" for="acc-name-input">Label / Account Name</label>
-        <input type="text" id="acc-name-input" class="form-input" placeholder="e.g. Gemini Free Key or Groq Personal">
-      </div>
-      <div class="form-group budget-thresholds-info poly-mb-12" id="add-acc-browser-section">
-        <label class="form-label"{% if installed_browsers %} for="add-acc-browser-select"{% endif %}>Connect Using Chrome Extension (1-Click Sync)</label>
-        <div class="poly-row-gap-8-wrap poly-mb-8">
-          <a href="{{ url_for('api_download_extension') }}" download="poly-chrome-extension.zip"
-            class="btn btn-primary btn-sm">Download Extension (.zip)</a>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-ext-token-modal">Copy Pairing Token</button>
-          {% if installed_browsers %}
-          <select id="add-acc-browser-select" class="form-select" aria-label="Choose browser installed on system">
-            {% for br in installed_browsers %}
-            <option value="{{ br.id }}">{{ br.name }} ({{ br.profile_count }} profiles)</option>
-            {% endfor %}
-          </select>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-modal-create-browser-profile">
-            + Open New Browser Profile
-          </button>
-          {% endif %}
-        </div>
-        <div id="add-acc-browser-note" class="text-muted poly-text-12 poly-mb-8">Load the extension in chrome://extensions, paste your Pairing Token, and sync your Chrome session automatically — or paste an API key below.</div>
-        {% if installed_browsers %}
-        <div id="add-acc-browser-profiles" class="poly-row-gap-8-wrap"></div>
-        {% endif %}
+        <input type="text" id="acc-name-input" class="form-input" placeholder="e.g. Claude Personal Key or Groq Key">
       </div>
       <div class="form-group">
-        <label class="form-label" for="acc-key-input">API Key / Claude Session Cookie</label>
+        <label class="form-label" for="acc-key-input">Official API Key</label>
         <input type="password" id="acc-key-input" class="form-input"
-          placeholder="sk-ant-sid... / AIza... / gsk_... / xai-... / sk-...">
+          placeholder="sk-ant-api03-... / AIza... / gsk_... / xai-... / sk-...">
       </div>
       <div class="form-group">
         <label class="form-label" for="acc-model-input">Default Model ID</label>
@@ -774,12 +688,10 @@
   data-stats="{{ stats|tojson|forceescape }}"
   data-provider-catalog="{{ provider_catalog|tojson|forceescape }}"
   data-routing-rules="{{ routing_rules|tojson|forceescape }}"
-  data-installed-browsers="{{ installed_browsers|tojson|forceescape }}"
   data-accounts-api-base="{{ '/api/accounts' if is_admin else '/api/user/accounts' }}"
   data-providers-test-url="{{ '/api/providers/test' if is_admin else '/api/user/providers/test' }}"
-  data-ext-token-url="{{ '/api/extension/token' if is_admin else '/api/user/extension/token' }}"
   data-settings-save-url="{{ '/api/settings' if is_admin else '/api/user/preferences' }}"
   data-is-admin="{{ '1' if is_admin else '0' }}"></div>
-<script src="{{ url_for('static', filename='js/settings.js') }}?v=poly1"></script>
+<script src="{{ url_for('static', filename='js/settings.js') }}?v=poly2"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=poly6"></script>
 {% endblock %}

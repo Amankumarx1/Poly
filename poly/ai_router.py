@@ -14,10 +14,6 @@ import socket
 from typing import Any, Dict, Generator, List, Optional, Tuple
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
-try:
-    from curl_cffi import requests as cffi_requests
-except ImportError:
-    cffi_requests = None
 import requests
 
 from poly.claude_client import claude_manager
@@ -321,16 +317,13 @@ def _fetch_web_search_context(query: str, max_results: int = 5) -> str:
 
     html_text = ""
     try:
-        if cffi_requests is not None:
-            resp = cffi_requests.get(url, headers=headers, impersonate="chrome", timeout=8)
-        else:
-            resp = requests.get(url, headers=headers, timeout=8)
+        resp = security.safe_requests_call("GET", url, headers=headers, timeout=8)
         if resp.status_code == 200 and "result__a" in (resp.text or ""):
             html_text = resp.text
         else:
             # Fallback to DuckDuckGo Lite endpoint if HTML endpoint serves challenge/202
             lite_url = f"https://lite.duckduckgo.com/lite/?q={quote_plus(clean_query)}"
-            resp = (cffi_requests.get(lite_url, headers=headers, impersonate="chrome", timeout=8) if cffi_requests else requests.get(lite_url, headers=headers, timeout=8))
+            resp = security.safe_requests_call("GET", lite_url, headers=headers, timeout=8)
             if resp.status_code == 200:
                 html_text = resp.text or ""
     except Exception as exc:

@@ -12,11 +12,10 @@ import requests
 from flask import Response, jsonify, request, send_file
 from werkzeug.utils import secure_filename
 
-from poly import ai_router, chrome_launcher, db, provider_clients, security
-from poly.auth import admin_required, get_current_user, is_admin_user, login_required
-from poly.claude_client import claude_manager
+from poly import db, security
+from poly.auth import get_current_user, login_required
 from poly.config import Config
-from poly.routes.common import _get_json_dict, _is_allowed_extension_origin, _probe_gateway_status
+from poly.routes.common import _get_json_dict
 
 logger = logging.getLogger("claude_chat")
 

@@ -317,20 +317,11 @@
       });
     }
 
-    const headerCompareBtn = document.getElementById('btn-header-compare');
     const syncCompareUI = (enabled) => {
       state.compareMode = !!enabled;
       if (elements.compareModelSelect) {
         elements.compareModelSelect.classList.toggle('poly-hidden', !state.compareMode);
         elements.compareModelSelect.style.display = state.compareMode ? 'inline-block' : 'none';
-      }
-      if (headerCompareBtn) {
-        headerCompareBtn.setAttribute('aria-pressed', state.compareMode ? 'true' : 'false');
-        headerCompareBtn.classList.toggle('active', state.compareMode);
-        const span = headerCompareBtn.querySelector('.btn-text');
-        const label = state.compareMode ? '✓ Compare ON' : 'Compare';
-        if (span) span.textContent = label;
-        else headerCompareBtn.textContent = label;
       }
     };
 
@@ -400,55 +391,11 @@
       updateScrollBtn();
     }
 
-    initChromeLauncherMenu();
-    window.addEventListener('message', (ev) => {
-      if (ev.source === window && ev.origin === window.location.origin && ev.data && ev.data.source === 'poly-extension' && ev.data.type === 'POLY_BRIDGE_READY') {
-        document.documentElement.dataset.polyExtBridge = '1';
-      }
-    });
-    if (document.documentElement.dataset.polyExtBridge !== '1') {
-      window.postMessage({ source: 'poly-web', type: 'POLY_PING_BRIDGE' }, window.location.origin);
-    }
-    document.addEventListener('poly-account-synced', () => {
-      refreshAccountDropdown();
-    });
     document.addEventListener('poly-settings-modal-closed', () => {
       refreshAccountDropdown();
     });
     window.addEventListener('focus', () => {
       if (!state.isStreaming) refreshAccountDropdown();
-    });
-  }
-
-  // ==========================================
-  // 1-Click Local Chrome Profile Launcher
-  // ==========================================
-
-  function initChromeLauncherMenu() {
-    const btn = document.getElementById('btn-chrome-launcher');
-    const menu = document.getElementById('chrome-launcher-menu');
-    if (!btn || !menu) return;
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isVisible = getComputedStyle(menu).display !== 'none';
-      menu.style.display = isVisible ? 'none' : 'block';
-      btn.setAttribute('aria-expanded', isVisible ? 'false' : 'true');
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
-        menu.style.display = 'none';
-        btn.setAttribute('aria-expanded', 'false');
-      }
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && getComputedStyle(menu).display !== 'none') {
-        menu.style.display = 'none';
-        btn.setAttribute('aria-expanded', 'false');
-        btn.focus();
-      }
     });
   }
 
@@ -493,120 +440,6 @@
       }
     } catch (err) { }
   }
-
-  function renderChromeLauncherList(profiles) {
-    const listEl = document.getElementById('chrome-launcher-list');
-    if (!listEl || !Array.isArray(profiles)) return;
-    listEl.innerHTML = profiles
-      .map((cp) => {
-        const badge = cp.is_synced
-          ? '<span class="badge badge-success">Linked</span>'
-          : '<span class="badge badge-model">Open &rarr;</span>';
-        const emailHtml = cp.email ? `<span class="chrome-profile-email">${escapeHtml(cp.email)}</span>` : '';
-        return `
-          <button type="button" class="chrome-profile-item btn-launch-chrome" data-dir="${escapeHtml(cp.directory)}">
-            <div class="chrome-profile-info">
-              <span class="chrome-profile-name">${escapeHtml(cp.name)}</span>
-              ${emailHtml}
-            </div>
-            <span class="chrome-profile-action">${badge}</span>
-          </button>
-        `;
-      })
-      .join('');
-    if (window.APP_CONFIG) {
-      window.APP_CONFIG.chromeProfiles = profiles;
-    }
-  }
-
-  window.promptCreateChromeProfile = async function (btnEl) {
-    const chosenName = await (window.PolyUI
-      ? window.PolyUI.promptInput({
-          title: 'Create Chrome Profile',
-          message: 'Enter a label for the new Chrome profile (leave blank for automatic):',
-          placeholder: 'e.g. Claude Work Profile',
-          confirmText: 'Create & Open',
-        })
-      : Promise.resolve(''));
-    if (chosenName === null) return;
-
-    const origText = btnEl ? btnEl.innerHTML : '';
-    if (btnEl) {
-      btnEl.disabled = true;
-      btnEl.innerHTML = '⏳ Creating...';
-    }
-    try {
-      const res = await fetch('/api/chrome/profiles/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: chosenName.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        if (data.profiles) renderChromeLauncherList(data.profiles);
-        showNoticeBanner(data.message || 'New Chrome profile created & opened.');
-        [3000, 7000].forEach((delay) => setTimeout(refreshAccountDropdown, delay));
-      } else {
-        if (window.PolyUI) window.PolyUI.toast(data.error || 'Failed to create Chrome profile', 'error');
-      }
-    } catch (err) {
-      if (window.PolyUI) window.PolyUI.toast(err.message, 'error');
-    } finally {
-      if (btnEl) {
-        btnEl.disabled = false;
-        btnEl.innerHTML = origText;
-      }
-    }
-  };
-
-  window.launchChromeProfile = async function (profileDir, btnElement) {
-    const origHtml = btnElement ? btnElement.innerHTML : '';
-    if (btnElement) {
-      btnElement.disabled = true;
-      btnElement.innerHTML = '⏳ Opening...';
-    }
-
-    try {
-      const browserId = (btnElement && btnElement.dataset && btnElement.dataset.browser) || 'chrome';
-      const res = await fetch('/api/chrome/launch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ browser: browserId, profile_directory: profileDir }),
-      });
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        showNoticeBanner(data.message + ' Syncing extension in background...');
-        if (btnElement) {
-          btnElement.innerHTML = '✓ Opened! Syncing...';
-        }
-        // Poll account pool briefly so newly synced profile appears automatically
-        [2000, 4500, 7500].forEach((delay) => {
-          setTimeout(refreshAccountDropdown, delay);
-        });
-        setTimeout(() => {
-          if (btnElement) {
-            btnElement.innerHTML = origHtml;
-            btnElement.disabled = false;
-          }
-          const menu = document.getElementById('chrome-launcher-menu');
-          if (menu) menu.style.display = 'none';
-        }, 2500);
-      } else {
-        showNoticeBanner(data.error || 'Could not launch Chrome profile.');
-        if (btnElement) {
-          btnElement.innerHTML = origHtml;
-          btnElement.disabled = false;
-        }
-      }
-    } catch (err) {
-      showNoticeBanner('Error launching Chrome: ' + err.message);
-      if (btnElement) {
-        btnElement.innerHTML = origHtml;
-        btnElement.disabled = false;
-      }
-    }
-  };
 
   function autoResizeTextarea() {
     const el = elements.chatTextarea;
@@ -747,7 +580,6 @@
     let buffer = '';
     let accumulatedResponse = '';
     let sawTerminalEvent = false;
-    let extensionFallbackEvent = null;
 
     const processLine = (line) => {
       if (!line.startsWith('data: ')) return;
@@ -757,10 +589,6 @@
         const event = JSON.parse(rawJson);
         if (event.type === 'done' || event.type === 'error') {
           sawTerminalEvent = true;
-        }
-        if (event.type === 'extension_claude_fallback') {
-          extensionFallbackEvent = event;
-          return;
         }
         handleStreamEvent(
           event,
@@ -788,20 +616,6 @@
       }
       if (buffer && buffer.trim()) {
         processLine(buffer.trim());
-      }
-      if (extensionFallbackEvent) {
-        const relayed = await relayClaudeViaExtensionBridge(
-          extensionFallbackEvent,
-          assistantBubble,
-          (newChunk) => {
-            accumulatedResponse += newChunk;
-            updateAssistantBubbleText(assistantBubble, accumulatedResponse);
-          },
-          options
-        );
-        if (relayed) {
-          sawTerminalEvent = true;
-        }
       }
     } catch (err) {
       if (err && err.name === 'AbortError' && assistantBubble) {
@@ -1151,135 +965,6 @@
     }
   }
 
-  function relayClaudeViaExtensionBridge(fallbackEvent, bubble, onChunk, options = {}) {
-    if (document.documentElement.dataset.polyExtBridge !== '1') {
-      showErrorInAssistantBubble(bubble, fallbackEvent.fallback_message || 'Claude session unavailable.');
-      return Promise.resolve(true);
-    }
-    showNoticeBanner('Relaying Claude response cleanly via your Chrome Extension session...');
-    return new Promise((resolve) => {
-      const reqId = `ext_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      let fullText = '';
-      let settled = false;
-
-      const finish = async (hadError, errMsg) => {
-        if (settled) return;
-        settled = true;
-        flushAssistantBubbleText(bubble);
-        window.removeEventListener('message', onMsg);
-        if (state.abortController && state.abortController.signal) {
-          state.abortController.signal.removeEventListener('abort', onAbort);
-        }
-        if (hadError) {
-          showErrorInAssistantBubble(bubble, errMsg || fallbackEvent.fallback_message || 'Chrome extension relay failed.');
-          resolve(true);
-          return;
-        }
-        if (!fullText.trim()) {
-          showErrorInAssistantBubble(bubble, fallbackEvent.fallback_message || 'Empty response from Chrome extension.');
-          resolve(true);
-          return;
-        }
-        let savedMsgId = '';
-        if (state.conversationId) {
-          try {
-            const saveRes = await fetch('/api/chat/bridge-save', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                conversation_id: state.conversationId,
-                user_message_id: (options.userRow && options.userRow.getAttribute('data-id')) || '',
-                content: fullText,
-                model: fallbackEvent.model || 'claude-sonnet-5-5',
-                account_id: fallbackEvent.account_id || '',
-                account_name: fallbackEvent.account_name || 'Chrome Extension',
-                route_reason: fallbackEvent.route_reason || '',
-                optimized_prompt: fallbackEvent.optimized_prompt || '',
-              }),
-            });
-            if (saveRes.ok) {
-              const sd = await saveRes.json().catch(() => ({}));
-              if (sd.message_id) savedMsgId = sd.message_id;
-            }
-          } catch (_) {}
-        }
-        if (savedMsgId) bubble.setAttribute('data-id', savedMsgId);
-        handleStreamEvent({ type: 'done' }, bubble, onChunk, options);
-        resolve(true);
-      };
-
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        flushAssistantBubbleText(bubble);
-        window.removeEventListener('message', onMsg);
-        if (state.abortController && state.abortController.signal) {
-          state.abortController.signal.removeEventListener('abort', onAbort);
-        }
-        window.postMessage({ source: 'poly-web', type: 'POLY_CLAUDE_ABORT', requestId: reqId }, window.location.origin);
-        hideNoticeBanner();
-        const tsEl = bubble.querySelector('.message-timestamp');
-        if (tsEl && tsEl.textContent === 'Streaming...') tsEl.textContent = 'Stopped';
-        if (!fullText.trim()) {
-          const textEl = bubble.querySelector('.message-text');
-          if (textEl) textEl.textContent = 'Generation stopped.';
-          const accBadge = bubble.querySelector('.badge-account');
-          if (accBadge && accBadge.textContent === 'Routing...') accBadge.textContent = 'Stopped';
-        } else {
-          enhanceCodeBlocks(bubble);
-          const actionsEl = bubble.querySelector('.message-actions');
-          if (actionsEl) {
-            actionsEl.classList.remove('poly-hidden');
-            actionsEl.style.display = 'flex';
-          }
-        }
-        if (!options.keepStreamingFlag) setStreamingState(false);
-        resolve(true);
-      };
-
-      const onMsg = (ev) => {
-        if (ev.source !== window || ev.origin !== window.location.origin) return;
-        const msg = ev.data;
-        if (!msg || msg.source !== 'poly-extension' || msg.type !== 'POLY_CLAUDE_EVENT' || msg.requestId !== reqId) return;
-        const evt = msg.event || {};
-        if (evt.type === 'chunk' && evt.content) {
-          hideNoticeBanner();
-          fullText += evt.content;
-          onChunk(evt.content);
-        } else if (evt.type === 'done') {
-          finish(false);
-        } else if (evt.type === 'error') {
-          finish(true, evt.message);
-        }
-      };
-
-      window.addEventListener('message', onMsg);
-      if (state.abortController && state.abortController.signal) {
-        if (state.abortController.signal.aborted) {
-          onAbort();
-          return;
-        }
-        state.abortController.signal.addEventListener('abort', onAbort, { once: true });
-      }
-      window.postMessage(
-        {
-          source: 'poly-web',
-          type: 'POLY_CLAUDE_STREAM',
-          requestId: reqId,
-          payload: {
-            model: fallbackEvent.model || 'claude-sonnet-5-5',
-            prompt: fallbackEvent.prompt || '',
-            org_uuid: fallbackEvent.org_uuid || '',
-            effort: fallbackEvent.effort || state.selectedEffort || 'medium',
-            conversation_id: fallbackEvent.conversation_id || state.conversationId || '',
-            attachments: Array.isArray(fallbackEvent.attachments) ? fallbackEvent.attachments : [],
-          },
-        },
-        window.location.origin
-      );
-    });
-  }
-
   function setStreamingState(isStreaming) {
     state.isStreaming = isStreaming;
     elements.btnSend.classList.toggle('poly-hidden', isStreaming);
@@ -1459,33 +1144,13 @@
     if (tsEl && tsEl.textContent === 'Streaming...') tsEl.textContent = 'Failed';
 
     const textEl = bubble.querySelector('.message-text');
-    const profiles = (window.APP_CONFIG && window.APP_CONFIG.chromeProfiles) || [];
-    const chromeAvail = Boolean(window.APP_CONFIG && window.APP_CONFIG.chromeAvailable);
-
-    let launcherHtml = '';
-    if (chromeAvail && profiles.length > 0) {
-      const buttonsHtml = profiles
-        .map((cp) => {
-          const label = cp.email ? `${cp.name} (${cp.email})` : cp.name;
-          return `<button type="button" class="btn btn-secondary btn-sm btn-chrome-launch" data-dir="${escapeHtml(cp.directory)}">Open ${escapeHtml(label)}</button>`;
-        })
-        .join('');
-
-      launcherHtml = `
-        <div class="chrome-recovery-box">
-          <div class="chrome-recovery-title">Chrome profile closed or session expired? Launch a profile in 1 click to auto-sync:</div>
-          <div class="chrome-recovery-buttons">${buttonsHtml}</div>
+    const launcherHtml = `
+      <div class="chrome-recovery-box">
+        <div class="chrome-recovery-buttons">
+          <button type="button" class="btn btn-secondary btn-sm" data-poly-click="openSettingsModal" data-settings-section="providers-section">Configure API Keys in Settings</button>
         </div>
-      `;
-    } else {
-      launcherHtml = `
-        <div class="chrome-recovery-box">
-          <div class="chrome-recovery-buttons">
-            <button type="button" class="btn btn-secondary btn-sm" data-poly-click="openSettingsModal" data-settings-section="providers-section">Configure API Keys in Settings</button>
-          </div>
-        </div>
-      `;
-    }
+      </div>
+    `;
 
     textEl.innerHTML = `
       <div class="flash-toast flash-danger poly-inline-error-toast">
@@ -1901,8 +1566,6 @@
     const t = e.target;
     const copyCodeBtn = t.closest('.code-copy-btn');
     if (copyCodeBtn) return window.copyCodeFromBlock(copyCodeBtn);
-    const chromeBtn = t.closest('.btn-launch-chrome, .btn-chrome-launch');
-    if (chromeBtn) return window.launchChromeProfile(chromeBtn.dataset.dir, chromeBtn);
     const removeAtt = t.closest('.attachment-staged-remove');
     if (removeAtt) return window.removeStagedAttachment(parseInt(removeAtt.dataset.idx, 10));
     const useCaseCard = t.closest('.usecase-card');
@@ -1929,9 +1592,7 @@
     if (renameConvBtn) return window.promptRenameConversation(renameConvBtn.dataset.id, renameConvBtn.dataset.title);
     const delConvBtn = t.closest('.btn-delete');
     if (delConvBtn) return window.confirmDeleteConversation(delConvBtn.dataset.id);
-    if (t.closest('#btn-create-chrome-profile')) return window.promptCreateChromeProfile(t.closest('#btn-create-chrome-profile'));
     if (t.closest('#btn-export-md')) return window.exportActiveConversation();
-    if (t.closest('#btn-header-compare')) return window.toggleCompareFromHeader && window.toggleCompareFromHeader();
     if (t.closest('#btn-save-conv-rename')) return window.saveConversationRename();
   });
 
