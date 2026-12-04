@@ -520,7 +520,7 @@ if __name__ == "__main__":
                 channel_timeout=120,
                 connection_limit=128,
                 max_request_header_size=16384,
-                max_request_body_size=12582912,
+                max_request_body_size=Config.MAX_CONTENT_LENGTH,
                 cleanup_interval=10,
                 ident="",
             )
@@ -533,7 +533,7 @@ if __name__ == "__main__":
                 channel_timeout=120,
                 connection_limit=128,
                 max_request_header_size=16384,
-                max_request_body_size=12582912,
+                max_request_body_size=Config.MAX_CONTENT_LENGTH,
                 cleanup_interval=10,
                 ident="",
             )

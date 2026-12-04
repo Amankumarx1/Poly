@@ -2443,7 +2443,19 @@ def verify_gateway_key(provided: str) -> Tuple[bool, str, float]:
             return False, "", 0.0
         with conn:
             conn.execute("UPDATE gateway_clients SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],))
-        return True, str(row["label"]), float("inf")
+        daily_limit = float(row["daily_limit"] or 0.0)
+        remaining = float("inf")
+        if daily_limit > 0:
+            today_clause = "(created_at AT TIME ZONE 'UTC')::date = (NOW() AT TIME ZONE 'UTC')::date" if is_postgres() else "date(created_at) = date('now')"
+            spend_row = conn.execute(
+                f"""SELECT COALESCE(SUM(estimated_cost), 0.0) AS spend
+                   FROM token_usage
+                   WHERE source = 'gateway' AND client_label = ? AND {today_clause}""",
+                (row["label"],),
+            ).fetchone()
+            today_spend = float(spend_row["spend"]) if spend_row else 0.0
+            remaining = max(0.0, daily_limit - today_spend)
+        return True, str(row["label"]), remaining
     finally:
         conn.close()
 

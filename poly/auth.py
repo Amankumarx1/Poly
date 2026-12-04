@@ -44,7 +44,7 @@ def _google_configured() -> bool:
 
 
 def init_oauth(app) -> None:
-    """Initialize Authlib OAuth with Google and Auth0 OpenID Connect providers."""
+    """Initialize Authlib OAuth with Google and Auth0 OpenID Connect providers using PKCE S256."""
     oauth.init_app(app)
     if _google_configured():
         oauth.register(
@@ -52,7 +52,7 @@ def init_oauth(app) -> None:
             client_id=Config.GOOGLE_CLIENT_ID,
             client_secret=Config.GOOGLE_CLIENT_SECRET,
             server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
-            client_kwargs={"scope": "openid email profile"},
+            client_kwargs={"scope": "openid email profile", "code_challenge_method": "S256"},
         )
     if _auth0_configured():
         oauth.register(
@@ -60,7 +60,7 @@ def init_oauth(app) -> None:
             client_id=Config.AUTH0_CLIENT_ID,
             client_secret=Config.AUTH0_CLIENT_SECRET,
             server_metadata_url=f"https://{Config.AUTH0_DOMAIN}/.well-known/openid-configuration",
-            client_kwargs={"scope": "openid email profile"},
+            client_kwargs={"scope": "openid email profile", "code_challenge_method": "S256"},
         )
 
 
@@ -150,19 +150,25 @@ def login_required(f: Callable) -> Callable:
             flash("Your session was invalidated by a security change. Please sign in again.", "info")
             return redirect(url_for("auth.login"))
 
-        # Enforce sliding idle timeout (120m) and absolute session lifetime (24h)
+        # Enforce sliding idle timeout (120m), absolute lifetime (24h), and mandatory timestamp integrity
         import time as _time
         now_ts = int(_time.time())
         created_at = session.get("_created_at")
         last_seen = session.get("_last_seen")
-        if created_at and (now_ts - int(created_at)) > 86400:
+        if not created_at or not last_seen:
+            session.clear()
+            security.log_security_audit("session_missing_timestamps", actor=user_email, detail="Cleared incomplete session")
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "Session invalid. Please sign in again."}), 401
+            return redirect(url_for("auth.login"))
+        if (now_ts - int(created_at)) > 86400:
             session.clear()
             security.log_security_audit("session_max_lifetime", actor=user_email, detail="Expired after 24h absolute limit")
             if request.is_json or request.path.startswith("/api/"):
                 return jsonify({"error": "Session expired. Please sign in again."}), 401
             flash("Your session reached its 24-hour maximum lifetime. Please sign in again.", "info")
             return redirect(url_for("auth.login"))
-        if last_seen and (now_ts - int(last_seen)) > 7200:
+        if (now_ts - int(last_seen)) > 7200:
             session.clear()
             security.log_security_audit("session_idle_timeout", actor=user_email, detail="Expired after 120m inactivity")
             if request.is_json or request.path.startswith("/api/"):
@@ -451,6 +457,8 @@ def auth0_callback():
 
     try:
         token = oauth.auth0.authorize_access_token()
+        if not token or not token.get("id_token"):
+            raise ValueError("Missing verified OIDC id_token from Auth0")
         userinfo = token.get("userinfo")
         if not userinfo:
             userinfo = oauth.auth0.userinfo()
@@ -493,6 +501,8 @@ def google_callback():
 
     try:
         token = oauth.google.authorize_access_token()
+        if not token or not token.get("id_token"):
+            raise ValueError("Missing verified OIDC id_token from Google")
         userinfo = token.get("userinfo")
         if not userinfo:
             userinfo = oauth.google.userinfo()
@@ -766,7 +776,7 @@ def forgot_password():
             detail=f"sent={sent} channel={channel} ip={ip}",
         )
         if not sent and not Config.PUBLIC_MODE and security.is_loopback_ip(request.remote_addr or ""):
-            logger.info("Local dev password reset link for %s: %s", email, reset_url)
+            logger.info("Password reset token issued on loopback for %s (email delivery unconfigured)", email)
     else:
         security.log_security_audit("password_reset_ignored", actor=email, detail=f"ip={ip}")
 

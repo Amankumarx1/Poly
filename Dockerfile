@@ -8,6 +8,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Create non-root runtime user
+RUN groupadd --system poly && useradd --system --gid poly --create-home poly
+
 # Install dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -15,8 +18,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application source
 COPY . .
 
-# Ensure data and log directories exist
-RUN mkdir -p /app/logs /app/backups
+# Ensure data and log directories exist with non-root ownership
+RUN mkdir -p /app/logs /app/backups && chown -R poly:poly /app
+
+USER poly
 
 # Expose web port
 EXPOSE 5000

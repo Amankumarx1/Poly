@@ -817,19 +817,19 @@ def verify_file_magic(file_bytes: bytes, mimetype: str, filename: str) -> Tuple[
     """
     ext = Path(filename or "").suffix.lower()
     if mimetype == "image/png":
-        if ext not in (".png", "") or not file_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        if ext != ".png" or not file_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
             return False, "File signature does not match PNG image."
     elif mimetype == "image/jpeg":
-        if ext not in (".jpg", ".jpeg", "") or not file_bytes.startswith(b"\xff\xd8\xff"):
+        if ext not in (".jpg", ".jpeg") or not file_bytes.startswith(b"\xff\xd8\xff"):
             return False, "File signature does not match JPEG image."
     elif mimetype == "image/gif":
-        if ext not in (".gif", "") or not (file_bytes.startswith(b"GIF87a") or file_bytes.startswith(b"GIF89a")):
+        if ext != ".gif" or not (file_bytes.startswith(b"GIF87a") or file_bytes.startswith(b"GIF89a")):
             return False, "File signature does not match GIF image."
     elif mimetype == "image/webp":
-        if ext not in (".webp", "") or not (len(file_bytes) >= 12 and file_bytes[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP"):
+        if ext != ".webp" or not (len(file_bytes) >= 12 and file_bytes[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP"):
             return False, "File signature does not match WEBP image."
     elif mimetype == "application/pdf":
-        if ext not in (".pdf", "") or not file_bytes.lstrip()[:5].startswith(b"%PDF-"):
+        if ext != ".pdf" or not file_bytes.lstrip()[:5].startswith(b"%PDF-"):
             return False, "File signature does not match PDF document."
     else:
         return False, "Unsupported MIME type."
@@ -920,8 +920,8 @@ def build_csp(
                 "https://s.gravatar.com",
                 "https://cdn.auth0.com",
             ])
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Security audit log write failed (%s): %s", event, redact_secrets(str(exc)))
     if allow_same_origin_frame:
         directives["frame-ancestors"] = ["'self'"]
     if strict_scripts and nonce:
@@ -1016,8 +1016,8 @@ def log_security_audit(event: str, actor: str = "", detail: str = "") -> None:
 
             ckpt_path.write_text(json.dumps({"seq": seq, "last_hash": sig}), encoding="utf-8")
             restrict_file_permissions(ckpt_path)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Security audit log write failed (%s): %s", event, redact_secrets(str(exc)))
 
 
 def verify_audit_log_chain() -> Tuple[bool, int]:
@@ -1092,7 +1092,7 @@ def verify_audit_log_chain() -> Tuple[bool, int]:
 # ──────────────────────────────────────────────────────────────────────────────
 
 _KEY_RE = re.compile(
-    r"(sk-ant-sid\d{2}-[A-Za-z0-9_\-]+|sk-ant-api\w*-[A-Za-z0-9_\-]+|sk-gw-[A-Za-z0-9_\-]+|poly-ext-[A-Za-z0-9_\-]{12,}|sk-[a-zA-Z0-9_\-]{20,}|AIza[0-9A-Za-z\-_]{20,}|gsk_[A-Za-z0-9_\-]{20,}|xai-[A-Za-z0-9_\-]{20,}|Bearer\s+[A-Za-z0-9._\-]{10,}|postgres(?:ql)?://[^:\s/@]+:[^@\s]+@|(?:sessionKey|cf_clearance|__cf_bm|__cf_chl_tk)=[^;\s]+|[?&]key=[^&\s\"']+)",
+    r"(sk-ant-sid\d{2}-[A-Za-z0-9_\-]+|sk-ant-api\w*-[A-Za-z0-9_\-]+|sk-gw-[A-Za-z0-9_\-]+|poly-usr-[A-Za-z0-9_\-]+|poly-ext-[A-Za-z0-9_\-]{12,}|re_[A-Za-z0-9_\-]{12,}|sk-[a-zA-Z0-9_\-]{20,}|AIza[0-9A-Za-z\-_]{20,}|gsk_[A-Za-z0-9_\-]{20,}|xai-[A-Za-z0-9_\-]{20,}|Bearer\s+[A-Za-z0-9._\-]{10,}|postgres(?:ql)?://[^:\s/@]+:[^@\s]+@|(?:sessionKey|cf_clearance|__cf_bm|__cf_chl_tk)=[^;\s]+|[?&]key=[^&\s\"']+)",
     re.IGNORECASE,
 )
 
@@ -1129,16 +1129,16 @@ def suppress_crash_dumps() -> None:
     try:
         import faulthandler
         faulthandler.disable()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Security audit log write failed (%s): %s", event, redact_secrets(str(exc)))
     try:
         import sys as _sys
         if _sys.platform == "win32":
             import ctypes
             # SEM_FAILCRITICALERRORS (0x0001) | SEM_NOGPFAULTERRORBOX (0x0002)
             ctypes.windll.kernel32.SetErrorMode(0x0003)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Security audit log write failed (%s): %s", event, redact_secrets(str(exc)))
 
 
 def make_sse_response(generator) -> Response:

@@ -1,19 +1,22 @@
 services:
   custom-gateway:
     build: .
-    container_name: personal-claude-gateway
+    container_name: poly-gateway
     command: ["python", "gateway/server.py"]
     restart: unless-stopped
     ports:
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
+    env_file:
+      - .env
     environment:
       - GATEWAY_PORT=8787
+      - GATEWAY_HOST=0.0.0.0
       - FLASK_ENV=production
+      - POLY_DATA_DIR=/app/data
+      - DATABASE_PATH=/app/data/claude_chat.db
     volumes:
-      - ./claude_chat.db:/app/claude_chat.db
+      - poly_data:/app/data
       - ./logs:/app/logs
-      - ./.env:/app/.env:ro
-      - ./.secret_key:/app/.secret_key
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8787/health')"]
       interval: 30s
@@ -21,30 +24,35 @@ services:
       retries: 3
       start_period: 10s
 
-  personal-claude:
+  poly-app:
     build: .
-    container_name: personal-claude-chat
+    container_name: poly-workspace
     restart: unless-stopped
     ports:
       - "5000:5000"
+    env_file:
+      - .env
     environment:
       - PORT=5000
       - FLASK_ENV=production
       - WAITRESS_THREADS=32
       - GUNICORN_WORKERS=2
       - GUNICORN_CONNECTIONS=500
+      - POLY_DATA_DIR=/app/data
+      - DATABASE_PATH=/app/data/claude_chat.db
       - GATEWAY_URL=http://custom-gateway:8787
     depends_on:
       - custom-gateway
     volumes:
-      - ./claude_chat.db:/app/claude_chat.db
+      - poly_data:/app/data
       - ./logs:/app/logs
       - ./backups:/app/backups
-      - ./.env:/app/.env:ro
-      - ./.secret_key:/app/.secret_key
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  poly_data:

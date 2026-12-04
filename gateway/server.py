@@ -41,7 +41,7 @@ _gw_concurrency_sem = __import__("threading").Semaphore(8)
 @gateway_app.before_request
 def _guard_gw_host_header():
     """Isolate Gateway (:8787) from browser cross-port CSRF, session cookies, and DNS rebinding."""
-    if security.is_loopback_ip(Config.GATEWAY_HOST) and not security.is_allowed_local_host(request.host):
+    if not security.is_allowed_request_host(request.host, is_public=not security.is_loopback_ip(Config.GATEWAY_HOST)):
         logger.warning("Gateway blocked untrusted Host header '%s' from %s", request.host, request.remote_addr)
         return jsonify({"type": "error", "error": {"type": "permission_error", "message": "Untrusted Host header."}}), 403
     if request.headers.get("Origin") or request.headers.get("Cookie"):
@@ -146,12 +146,49 @@ def require_gateway_auth(fn):
                 ),
                 401,
             )
+        if remaining_daily <= 0:
+            return (
+                jsonify(
+                    {
+                        "type": "error",
+                        "error": {
+                            "type": "rate_limit_error",
+                            "message": "Daily spend limit reached for this scoped gateway key.",
+                        },
+                    }
+                ),
+                429,
+            )
         g.forced_client_label = scoped_label
         security.clear_failed_logins(gw_bucket)
         security.clear_failed_logins(spray_bucket)
         return fn(*args, **kwargs)
 
     return wrapper
+
+
+def require_primary_gateway_auth(fn):
+    """Restrict administrative gateway routes to the primary workspace gateway key (never scoped keys)."""
+
+    @wraps(fn)
+    @require_gateway_auth
+    def admin_wrapper(*args, **kwargs):
+        if getattr(g, "forced_client_label", ""):
+            return (
+                jsonify(
+                    {
+                        "type": "error",
+                        "error": {
+                            "type": "permission_error",
+                            "message": "Primary workspace gateway key required for admin endpoints.",
+                        },
+                    }
+                ),
+                403,
+            )
+        return fn(*args, **kwargs)
+
+    return admin_wrapper
 
 
 def _extract_client_label() -> str:
@@ -965,7 +1002,7 @@ def openai_chat_completions():
 
 
 @gateway_app.get("/admin/accounts")
-@require_gateway_auth
+@require_primary_gateway_auth
 def admin_list_accounts():
     """Return shared pooled accounts with masked secret previews."""
     accounts = db.list_accounts(owner_email="", include_shared=True)
@@ -990,7 +1027,7 @@ def admin_list_accounts():
 
 
 @gateway_app.post("/admin/accounts/<account_id>/toggle")
-@require_gateway_auth
+@require_primary_gateway_auth
 def admin_toggle_account(account_id: str):
     """Toggle active state of any pooled gateway account."""
     acc = db.get_account(account_id)
